@@ -2,12 +2,14 @@
 
 Salary Excel upload -> review/edit -> PIN-protected PDF payslips, following `Development_Web_App_v2.0.docx` and the approved prototype.
 
+
 | Layer | Technology |
 |---|---|
 | Front end | React 19, TypeScript, Vite, MUI, React Router, Vitest (`frontend/`) |
 | Back end | ASP.NET Core (net10.0), EF Core 9 + Pomelo MySQL, ClosedXML, PDFsharp (Noto Sans embedded), MailKit, Serilog (`backend/`) |
 | Database | MySQL 8 (SQLite is supported for local development and tests) |
 | Deploy | Docker Compose: nginx (HTTPS), API, MySQL, nightly backup |
+
 
 Folders: `backend/` (Domain, Application, Infrastructure, Api, tests), `frontend/`, `deploy/`, `docs/` (API contract, user manual v2, screenshots, sample PDF), `archive/` (superseded v1 prototype code).
 
@@ -20,6 +22,7 @@ FIRST_ADMIN_EMAIL=admin@seeroo.com FIRST_ADMIN_PASSWORD='Seeroo@2026Admin' dotne
 dotnet run --project Payslip.Api --no-launch-profile --urls http://localhost:5080
 ```
 Data (database, signatures, logs, a development key) goes to `backend/data` (`Storage__Directory`). Set `Dev__LogOtp=true` to see password-reset codes in the console when no mailbox is configured (development only).
+
 
 ## Local development logins (current database)
 | Role | Login | Password |

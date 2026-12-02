@@ -1,0 +1,50 @@
+# docker compose --env-file .env up -d --build
+# First run:  docker compose run --rm -e ConnectionStrings__Default="Server=db;Database=payslip;User=root;Password=$MYSQL_ROOT_PASSWORD;" api migrate
+#             then load deploy/grants.sql (see the file), then create-admin
+#             docker compose run --rm -e FIRST_ADMIN_EMAIL=... -e FIRST_ADMIN_PASSWORD=... api create-admin
+services:
+  db:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: payslip
+    volumes:
+      - dbdata:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-uroot", "-p${MYSQL_ROOT_PASSWORD}"]
+      interval: 10s
+      retries: 10
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      ConnectionStrings__Default: "Server=db;Database=payslip;User=payslip_app;Password=${MYSQL_APP_PASSWORD};"
+      Security__Key: ${SECURITY_KEY}
+      Database__AutoMigrate: "false"
+    volumes:
+      - appdata:/data
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on: [api]
+    ports: ["${HTTP_PORT:-80}:80", "${HTTPS_PORT:-443}:443"]
+    volumes:
+      - ./deploy/nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./deploy/certs:/etc/nginx/certs:ro      # fullchain.pem and privkey.pem
+  backup:
+    image: mysql:8.0
+    restart: unless-stopped
+    depends_on:
+      db: { condition: service_healthy }
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+    volumes:
+      - ./backups:/backups
+      - ./deploy/backup.sh:/backup.sh:ro
+    entrypoint: ["/bin/sh", "-c", "while true; do /backup.sh || true; sleep 86400; done"]
+volumes:
+  dbdata:
+  appdata:

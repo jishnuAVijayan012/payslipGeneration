@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/tests/">
+    <Project Path="tests/Payslip.Tests/Payslip.Tests.csproj" />
+  </Folder>
+  <Project Path="Payslip.Api/Payslip.Api.csproj" />
+  <Project Path="Payslip.Application/Payslip.Application.csproj" />
+  <Project Path="Payslip.Domain/Payslip.Domain.csproj" />
+  <Project Path="Payslip.Infrastructure/Payslip.Infrastructure.csproj" />
+</Solution>

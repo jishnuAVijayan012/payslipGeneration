@@ -1,0 +1,349 @@
+using System.Security.Cryptography;
+using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
+using Payslip.Domain;
+
+namespace Payslip.Application;
+
+public static class PasswordPolicy
+{
+    public const string Rule = "Use at least 8 characters with an upper-case letter, a lower-case letter and a digit.";
+    public static bool IsValid(string? p) => p is { Length: >= 8 } && p.Any(char.IsUpper) && p.Any(char.IsLower) && p.Any(char.IsDigit);
+    public static string Generate()
+    {
+        const string U = "ABCDEFGHJKLMNPQRSTUVWXYZ", L = "abcdefghjkmnpqrstuvwxyz", D = "23456789";
+        var all = U + L + D; var c = new List<char> { U[RandomNumberGenerator.GetInt32(U.Length)], L[RandomNumberGenerator.GetInt32(L.Length)], D[RandomNumberGenerator.GetInt32(D.Length)] };
+        while (c.Count < 12) c.Add(all[RandomNumberGenerator.GetInt32(all.Length)]);
+        return new string(c.OrderBy(_ => RandomNumberGenerator.GetInt32(int.MaxValue)).ToArray());
+    }
+}
+
+public class ActivityLogService
+{
+    readonly IDb db; readonly IClock clock;
+    public const int PageSize = 50;
+    public ActivityLogService(IDb db, IClock clock) { this.db = db; this.clock = clock; }
+
+    /// <summary>Adds an entry to the current unit of work (saved with the caller's SaveChanges). Never put passwords, PINs, OTPs or salary values in the text.</summary>
+    public void Add(RequestContext c, string action, string? employeeCode = null, string? employeeName = null, string? period = null, string? field = null, string? oldValue = null, string? newValue = null, string? details = null)
+        => db.ActivityLog.Add(new ActivityLogEntry { At = clock.UtcNow, UserId = c.UserId, UserEmailSnapshot = c.Email, SessionId = c.SessionId, Action = action, EmployeeCode = employeeCode, EmployeeName = employeeName, PeriodMonth = period, FieldName = field, OldValue = oldValue, NewValue = newValue, Details = details, IpAddress = c.Ip });
+
+    public async Task WriteAsync(RequestContext c, string action, string? employeeCode = null, string? employeeName = null, string? period = null, string? details = null)
+    { Add(c, action, employeeCode, employeeName, period, null, null, null, details); await db.SaveChangesAsync(); }
+
+    public async Task<Page<LogItem>> QueryAsync(LogQuery q)
+    {
+        var rows = db.ActivityLog.AsNoTracking().AsQueryable();
+        if (q.User is int uid) rows = rows.Where(l => l.UserId == uid);
+        if (!string.IsNullOrWhiteSpace(q.Action)) { var a = q.Action; rows = rows.Where(l => l.Action == a); }
+        if (!string.IsNullOrWhiteSpace(q.Employee)) { var e = q.Employee.Trim(); rows = rows.Where(l => (l.EmployeeCode != null && l.EmployeeCode.Contains(e)) || (l.EmployeeName != null && l.EmployeeName.Contains(e))); }
+        if (q.From is DateTime f) rows = rows.Where(l => l.At >= f.Date);
+        if (q.To is DateTime t) rows = rows.Where(l => l.At < t.Date.AddDays(1));
+        var total = await rows.CountAsync(); var page = Math.Max(1, q.Page); var size = q.PageSize is 10 or 20 or 30 or 50 ? q.PageSize : 20;
+        var items = await rows.OrderByDescending(l => l.At).ThenByDescending(l => l.LogId).Skip((page - 1) * size).Take(size).ToListAsync();
+        return new(items.Select(l => new LogItem(l.LogId, DateTime.SpecifyKind(l.At, DateTimeKind.Utc), l.UserEmailSnapshot, l.Action, l.EmployeeCode, l.EmployeeName, l.PeriodMonth, l.FieldName, l.OldValue, l.NewValue, l.Details, l.IpAddress)).ToList(), total, page, size);
+    }
+    public static IEnumerable<string> Actions => LogActions.All;
+}
+
+public class SettingsService
+{
+    readonly IDb db; readonly IPasswordHasher hasher; readonly ISecretProtector secrets; readonly IEmailSender mail; readonly ActivityLogService log; readonly IClock clock;
+    public SettingsService(IDb db, IPasswordHasher h, ISecretProtector s, IEmailSender m, ActivityLogService l, IClock c) { this.db = db; hasher = h; secrets = s; mail = m; log = l; clock = c; }
+
+    async Task<string?> Get(string key) => (await db.AppSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == key))?.Value;
+    async Task Set(string key, string value)
+    { var s = await db.AppSettings.FirstOrDefaultAsync(x => x.Key == key); if (s == null) db.AppSettings.Add(new AppSetting { Key = key, Value = value }); else s.Value = value; }
+
+    public async Task<(bool PinSet, DateTime? ChangedAt)> PinStatusAsync()
+    { var h = await Get("Pin.Hash"); var t = await Get("Pin.ChangedAt"); return (h != null, t == null ? null : DateTime.SpecifyKind(DateTime.Parse(t, null, System.Globalization.DateTimeStyles.RoundtripKind), DateTimeKind.Utc)); }
+
+    public async Task SetPinAsync(PinRequest r, RequestContext ctx)
+    {
+        var len = (await GetGeneralAsync()).PinLength;
+        if (r.Pin is null || !Regex.IsMatch(r.Pin, @"^\d{4,10}$")) throw new AppException(400, "The PIN must be 4 to 10 digits.");
+        if (r.Pin.Length != len) throw new AppException(400, $"The PIN must have exactly {len} digits (see PIN length above).");
+        if (r.Pin != r.Confirm) throw new AppException(400, "The PIN and its confirmation do not match.");
+        await Set("Pin.Hash", hasher.Hash(r.Pin)); await Set("Pin.Enc", secrets.Encrypt(r.Pin)); await Set("Pin.ChangedAt", clock.UtcNow.ToString("O"));
+        log.Add(ctx, LogActions.PinChanged);            // never the PIN itself
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Company-wide options (Settings screen). Session minutes is applied by the server's idle check.</summary>
+    public async Task<GeneralSettingsDto> GetGeneralAsync()
+    {
+        int I(string? v, int d, params int[] ok) => int.TryParse(v, out var n) && ok.Contains(n) ? n : d;
+        return new(await Get("Company.Name") ?? "SEEROO IT SOLUTIONS Pvt. Ltd.", await Get("Payslip.Prefix") ?? "",
+            I(await Get("Pin.Length"), 6, 4, 6, 8, 10), I(await Get("Session.Minutes"), 30, 15, 30, 60, 120),
+            await Get("Pin.RequireDownload") != "false", await Get("Payslip.EmailToEmployee") == "true");
+    }
+    public async Task SetGeneralAsync(GeneralSettingsDto r, RequestContext ctx)
+    {
+        if (string.IsNullOrWhiteSpace(r.CompanyName) || r.CompanyName.Length > 120) throw new AppException(400, "Enter the company name (up to 120 characters).");
+        if ((r.PayslipPrefix ?? "").Length > 20) throw new AppException(400, "The payslip number prefix has at most 20 characters.");
+        if (r.PinLength is not (4 or 6 or 8 or 10)) throw new AppException(400, "PIN length must be 4, 6, 8 or 10.");
+        if (r.SessionMinutes is not (15 or 30 or 60 or 120)) throw new AppException(400, "Session timeout must be 15, 30, 60 or 120 minutes.");
+        await Set("Company.Name", r.CompanyName.Trim()); await Set("Payslip.Prefix", (r.PayslipPrefix ?? "").Trim());
+        await Set("Pin.RequireDownload", r.RequirePinDownload ? "true" : "false"); await Set("Payslip.EmailToEmployee", r.EmailPayslip ? "true" : "false");
+        await Set("Pin.Length", r.PinLength.ToString()); await Set("Session.Minutes", r.SessionMinutes.ToString());
+        RuntimeSettings.IdleMinutes = r.SessionMinutes;
+        log.Add(ctx, LogActions.SettingsChanged);
+        await db.SaveChangesAsync();
+    }
+
+    public async Task<bool> VerifyPinAsync(string? pin) { var h = await Get("Pin.Hash"); return h != null && !string.IsNullOrEmpty(pin) && hasher.Verify(h, pin); }
+    /// <summary>The current PIN for the administrator's eye button. Null when it was set before reversible storage existed (set it again once).</summary>
+    public async Task<string?> RevealPinAsync() { var e = await Get("Pin.Enc"); if (e == null) return null; try { return secrets.Decrypt(e); } catch { return null; } }
+    public async Task<bool> IsPinSetAsync() => await Get("Pin.Hash") != null;
+
+    public async Task<SmtpSettings?> LoadSmtpAsync()
+    {
+        var host = await Get("Smtp.Host"); if (string.IsNullOrWhiteSpace(host)) return null;
+        var pw = await Get("Smtp.Password");
+        return new(host, int.TryParse(await Get("Smtp.Port"), out var p) ? p : 587, (await Get("Smtp.Secure")) != "false", await Get("Smtp.User") ?? "", pw == null ? "" : secrets.Decrypt(pw), await Get("Smtp.Sender") ?? "");
+    }
+    public async Task<EmailSettingsDto> GetEmailAsync()
+    { var s = await LoadSmtpAsync(); return s == null ? new("", 587, true, "", "", false) : new(s.Host, s.Port, s.Secure, s.User, s.Sender, s.Password.Length > 0); }
+
+    public async Task SetEmailAsync(EmailSettingsRequest r, RequestContext ctx)
+    {
+        if (string.IsNullOrWhiteSpace(r.Host) || r.Port is < 1 or > 65535 || string.IsNullOrWhiteSpace(r.Sender)) throw new AppException(400, "Enter the SMTP server, a valid port and the sender address.");
+        await Set("Smtp.Host", r.Host.Trim()); await Set("Smtp.Port", r.Port.ToString()); await Set("Smtp.Secure", r.Secure ? "true" : "false");
+        await Set("Smtp.User", r.User?.Trim() ?? ""); await Set("Smtp.Sender", r.Sender.Trim());
+        if (!string.IsNullOrEmpty(r.Password)) await Set("Smtp.Password", secrets.Encrypt(r.Password));   // encrypted; omitted = keep
+        log.Add(ctx, LogActions.EmailSettingsChanged);              // never the password
+        await db.SaveChangesAsync();
+    }
+
+    public async Task TestEmailAsync(string? to)
+    {
+        if (to is null || !Regex.IsMatch(to, @"^\S+@\S+\.\S+$")) throw new AppException(400, "Enter a valid email address for the test.");
+        var s = await LoadSmtpAsync() ?? throw new AppException(400, "Save the email settings first.");
+        try { await mail.SendAsync(s, to, "Payslip Web test email", "This is a test email from the Payslip Web application. Email settings are working."); }
+        catch (Exception) { throw new AppException(400, "The test email could not be sent. Check the server, port, account and password."); }
+    }
+}
+
+public class AuthService
+{
+    readonly IDb db; readonly IPasswordHasher hasher; readonly ISecretProtector secrets; readonly IClock clock; readonly ActivityLogService log; readonly SettingsService settings; readonly IEmailSender mail;
+    public AuthService(IDb db, IPasswordHasher h, ISecretProtector s, IClock c, ActivityLogService l, SettingsService st, IEmailSender m) { this.db = db; hasher = h; secrets = s; clock = c; log = l; settings = st; mail = m; }
+    static readonly string Dummy = "";
+    const string Generic = "Email or password is incorrect.";
+    static string Norm(string? e) => (e ?? "").Trim().ToLowerInvariant();
+
+    public async Task<User> LoginAsync(LoginRequest r, RequestContext ctx)
+    {
+        var email = Norm(r.Email); var u = await db.Users.FirstOrDefaultAsync(x => x.Email == email || x.Username == email);
+        var failCtx = ctx with { Email = email };
+        if (u == null) { hasher.Verify(hasher.Hash("x"), r.Password ?? ""); await log.WriteAsync(failCtx, LogActions.LoginFailed, details: "Unknown email"); throw new AppException(401, Generic); }
+        if (u.LockedUntil > clock.UtcNow) { await log.WriteAsync(failCtx with { UserId = u.UserId }, LogActions.LoginFailed, details: "Account locked"); throw new AppException(423, "This account is locked. Try again in 15 minutes."); }
+        if (!hasher.Verify(u.PasswordHash, r.Password ?? "") || !u.IsActive)
+        {
+            u.FailedLoginCount++; string d = "Wrong password";
+            if (!u.IsActive) d = "Inactive account";
+            if (u.FailedLoginCount >= 5) { u.LockedUntil = clock.UtcNow.AddMinutes(15); u.FailedLoginCount = 0; d += "; account locked for 15 minutes"; }
+            log.Add(failCtx with { UserId = u.UserId }, LogActions.LoginFailed, details: d); await db.SaveChangesAsync();
+            throw new AppException(401, Generic);
+        }
+        u.FailedLoginCount = 0; u.LockedUntil = null; await db.SaveChangesAsync();
+        await log.WriteAsync(ctx with { UserId = u.UserId, Email = u.Email }, LogActions.Login);
+        return u;
+    }
+
+    public async Task ChangePasswordAsync(int userId, ChangePasswordRequest r, RequestContext ctx)
+    {
+        var u = await db.Users.FirstAsync(x => x.UserId == userId);
+        if (!hasher.Verify(u.PasswordHash, r.Current ?? "")) throw new AppException(400, "The current password is not correct.");
+        if (!PasswordPolicy.IsValid(r.New)) throw new AppException(400, PasswordPolicy.Rule);
+        if (r.New == r.Current) throw new AppException(400, "Choose a password different from the current one.");
+        u.PasswordHash = hasher.Hash(r.New!); u.MustChangePassword = false; u.UpdatedAt = clock.UtcNow;
+        log.Add(ctx, LogActions.PasswordChanged); await db.SaveChangesAsync();
+    }
+
+    public async Task ForgotAsync(ForgotRequest r, string? ip)
+    {
+        var email = Norm(r.Email); var u = await db.Users.FirstOrDefaultAsync(x => x.Email == email);   // an inactive user may still reset the password; sign-in stays blocked until the account is active
+        if (u == null) return;                                         // same reply for any email
+        var recent = await db.PasswordResets.Where(p => p.UserId == u.UserId).OrderByDescending(p => p.ResetId).FirstOrDefaultAsync();
+        if (recent != null && recent.CreatedAt > clock.UtcNow.AddSeconds(-60)) return;   // one OTP per 60 seconds
+        foreach (var old in await db.PasswordResets.Where(p => p.UserId == u.UserId && p.UsedAt == null).ToListAsync()) old.UsedAt = clock.UtcNow;   // one active OTP per account
+        var otp = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6");
+        db.PasswordResets.Add(new PasswordReset { UserId = u.UserId, OtpHash = secrets.KeyedHash(otp), ExpiresAt = clock.UtcNow.AddMinutes(10), CreatedAt = clock.UtcNow });
+        await db.SaveChangesAsync();
+        var smtp = await settings.LoadSmtpAsync();
+        if (smtp != null) { try { await mail.SendAsync(smtp, u.Email, "Your Payslip Web password reset code", $"Your 6-digit code is {otp}. It is valid for 10 minutes and can be used once. If you did not ask for it, ignore this email."); } catch { /* generic reply; failure is visible in the server log */ } }
+        else OtpSink?.Invoke(u.Email, otp);
+    }
+    /// <summary>Development hook: receives the OTP when no mailbox is configured (never set in production).</summary>
+    public static Action<string, string>? OtpSink { get; set; }
+
+    public async Task<string> VerifyOtpAsync(VerifyOtpRequest r)
+    {
+        const string bad = "The code is not correct or has expired. Request a new one.";
+        var email = Norm(r.Email); var u = await db.Users.FirstOrDefaultAsync(x => x.Email == email);
+        var pr = u == null ? null : await db.PasswordResets.Where(p => p.UserId == u.UserId && p.UsedAt == null && p.VerifiedAt == null).OrderByDescending(p => p.ResetId).FirstOrDefaultAsync();
+        if (pr == null || pr.ExpiresAt < clock.UtcNow || pr.AttemptCount >= 5 || !Regex.IsMatch(r.Otp ?? "", @"^\d{6}$")) { if (pr != null) { pr.AttemptCount++; await db.SaveChangesAsync(); } throw new AppException(400, bad); }
+        if (!CryptographicOperations.FixedTimeEquals(System.Text.Encoding.UTF8.GetBytes(pr.OtpHash), System.Text.Encoding.UTF8.GetBytes(secrets.KeyedHash(r.Otp!)))) { pr.AttemptCount++; await db.SaveChangesAsync(); throw new AppException(400, bad); }
+        var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+        pr.ResetTokenHash = secrets.KeyedHash(token); pr.VerifiedAt = clock.UtcNow; await db.SaveChangesAsync();
+        return token;
+    }
+
+    public async Task ResetAsync(ResetRequest r)
+    {
+        var email = Norm(r.Email); var u = await db.Users.FirstOrDefaultAsync(x => x.Email == email);
+        var pr = u == null ? null : await db.PasswordResets.Where(p => p.UserId == u.UserId && p.UsedAt == null && p.VerifiedAt != null).OrderByDescending(p => p.ResetId).FirstOrDefaultAsync();
+        if (pr == null || pr.ResetTokenHash == null || pr.VerifiedAt < clock.UtcNow.AddMinutes(-10) || secrets.KeyedHash(r.ResetToken ?? "") != pr.ResetTokenHash) throw new AppException(400, "The reset session expired. Start again.");
+        if (!PasswordPolicy.IsValid(r.Password)) throw new AppException(400, PasswordPolicy.Rule);
+        u!.PasswordHash = hasher.Hash(r.Password!); u.MustChangePassword = false; u.FailedLoginCount = 0; u.LockedUntil = null; u.UpdatedAt = clock.UtcNow;
+        foreach (var p in await db.PasswordResets.Where(p => p.UserId == u.UserId && p.UsedAt == null).ToListAsync()) p.UsedAt = clock.UtcNow;   // earlier OTPs cancelled
+        log.Add(new RequestContext(u.UserId, u.Email, "", null, u.Role), LogActions.PasswordReset); await db.SaveChangesAsync();
+    }
+}
+
+public class UserService
+{
+    readonly IDb db; readonly IPasswordHasher hasher; readonly IClock clock; readonly ActivityLogService log;
+    public UserService(IDb db, IPasswordHasher h, IClock c, ActivityLogService l) { this.db = db; hasher = h; clock = c; log = l; }
+
+    public async Task<List<UserDto>> ListAsync() => (await db.Users.AsNoTracking().Where(u => u.Role != Roles.Admin).OrderBy(u => u.FullName).ToListAsync()).Select(UserDto.From).ToList();
+
+    public async Task<UserDto> CreateAsync(CreateUserRequest r, RequestContext ctx)
+    {
+        var email = (r.Email ?? "").Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(r.FullName) || string.IsNullOrWhiteSpace(r.Designation)) throw new AppException(400, "Name and designation are required.");
+        if (!Regex.IsMatch(email, @"^\S+@\S+\.\S+$")) throw new AppException(400, "Enter a valid email address.");
+        if (r.Role is null || !Roles.All.Contains(r.Role)) throw new AppException(400, "Choose the role Admin, HR or Accountant.");
+        if (!string.IsNullOrEmpty(r.Password) && !PasswordPolicy.IsValid(r.Password)) throw new AppException(400, PasswordPolicy.Rule);
+        if (await db.Users.AnyAsync(u => u.Email == email)) throw new AppException(400, "A user with this email already exists.");
+        var now = clock.UtcNow;
+        var u = new User { Email = email, FullName = r.FullName.Trim(), Designation = r.Designation.Trim(), Role = r.Role, PasswordHash = hasher.Hash(string.IsNullOrEmpty(r.Password) ? PasswordPolicy.Generate() : r.Password), MustChangePassword = !string.IsNullOrEmpty(r.Password), CreatedByUserId = ctx.UserId, CreatedAt = now, UpdatedAt = now };
+        ApplyDetails(u, r.EmployeeCode, r.Mobile, r.DateOfBirth, r.City, r.Department, r.DateOfJoining);
+        await ApplyAccessAsync(u, r.Username, r.Permissions);
+        u.IsActive = r.Active ?? true;
+        db.Users.Add(u); log.Add(ctx, LogActions.UserCreated, details: $"{u.FullName} ({u.Email}), role {u.Role}"); await db.SaveChangesAsync();
+        return UserDto.From(u);
+    }
+
+    public async Task<UserDto> UpdateAsync(int id, UpdateUserRequest r, RequestContext ctx)
+    {
+        var u = await db.Users.FirstOrDefaultAsync(x => x.UserId == id) ?? throw new AppException(404, "User not found.");
+        if (string.IsNullOrWhiteSpace(r.FullName) || string.IsNullOrWhiteSpace(r.Designation)) throw new AppException(400, "Name and designation are required.");
+        if (r.Role is null || !Roles.All.Contains(r.Role)) throw new AppException(400, "Choose the role Admin, HR or Accountant.");
+        if (u.UserId == ctx.UserId && r.Role != u.Role) throw new AppException(400, "You cannot change your own role.");
+        var changes = new List<string>();
+        if (u.FullName != r.FullName.Trim()) changes.Add($"name {u.FullName} to {r.FullName.Trim()}");
+        if (u.Designation != r.Designation.Trim()) changes.Add($"designation {u.Designation} to {r.Designation.Trim()}");
+        if (u.Role != r.Role) changes.Add($"role {u.Role} to {r.Role}");
+        u.FullName = r.FullName.Trim(); u.Designation = r.Designation.Trim(); u.Role = r.Role; u.UpdatedAt = clock.UtcNow;
+        ApplyDetails(u, r.EmployeeCode, r.Mobile, r.DateOfBirth, r.City, r.Department, r.DateOfJoining);
+        var before = u.Permissions;
+        await ApplyAccessAsync(u, r.Username, r.Permissions);
+        if (before != u.Permissions) changes.Add($"permissions {before} to {u.Permissions}");
+        if (changes.Count > 0) log.Add(ctx, LogActions.UserChanged, details: $"{u.Email}: {string.Join("; ", changes)}");
+        await db.SaveChangesAsync(); return UserDto.From(u);
+    }
+
+    public static readonly string[] AllPermissions = { "upload", "generate", "view", "download" };
+    async Task ApplyAccessAsync(User u, string? username, string[]? perms)
+    {
+        var name = Clean(username)?.ToLowerInvariant();
+        if (name != null)
+        {
+            if (!Regex.IsMatch(name, @"^[a-z0-9._-]{3,40}$")) throw new AppException(400, "Username: 3 to 40 letters, digits, dot, dash or underscore.");
+            if (await db.Users.AnyAsync(x => x.Username == name && x.UserId != u.UserId)) throw new AppException(400, "This username is already taken.");
+        }
+        u.Username = name;
+        if (perms != null) u.Permissions = string.Join(',', AllPermissions.Where(p => perms.Contains(p)));
+    }
+
+    /// <summary>Administrators may do everything; HR and Accountant users need the permission ticked on their account.</summary>
+    public async Task<bool> HasPermissionAsync(int userId, params string[] needed)
+    {
+        var u = await db.Users.AsNoTracking().Where(x => x.UserId == userId).Select(x => new { x.Role, x.Permissions, x.IsActive }).FirstOrDefaultAsync();
+        if (u == null || !u.IsActive) return false;
+        if (u.Role == Roles.Admin) return true;
+        var have = u.Permissions.Split(',', StringSplitOptions.RemoveEmptyEntries);
+        return needed.All(have.Contains);
+    }
+
+    static string? Clean(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
+    static DateOnly? ParseDate(string? s, string what)
+    {
+        if (string.IsNullOrWhiteSpace(s)) return null;
+        return DateOnly.TryParseExact(s.Trim(), "yyyy-MM-dd", out var d) ? d : throw new AppException(400, $"{what} must be a date.");
+    }
+    static void ApplyDetails(User u, string? code, string? mobile, string? dob, string? city, string? dept, string? join)
+    {
+        u.EmployeeCode = Clean(code); u.Mobile = Clean(mobile); u.City = Clean(city); u.Department = Clean(dept);
+        u.DateOfBirth = ParseDate(dob, "Date of birth"); u.DateOfJoining = ParseDate(join, "Date of joining");
+    }
+
+    public async Task<UserDto> SetActiveAsync(int id, bool active, RequestContext ctx)
+    {
+        var u = await db.Users.FirstOrDefaultAsync(x => x.UserId == id) ?? throw new AppException(404, "User not found.");
+        if (!active && u.UserId == ctx.UserId) throw new AppException(400, "You cannot deactivate your own account.");
+        if (!active && u.Role == Roles.Admin && !await db.Users.AnyAsync(x => x.Role == Roles.Admin && x.IsActive && x.UserId != u.UserId)) throw new AppException(400, "The last active administrator cannot be deactivated.");
+        u.IsActive = active; u.UpdatedAt = clock.UtcNow;
+        log.Add(ctx, active ? LogActions.UserActivated : LogActions.UserDeactivated, details: u.Email); await db.SaveChangesAsync(); return UserDto.From(u);
+    }
+
+    /// <summary>Deletes a user who has no payslips or uploads on record; otherwise the account should be deactivated so the history stays readable.</summary>
+    public async Task DeleteAsync(int id, RequestContext ctx)
+    {
+        var u = await db.Users.FirstOrDefaultAsync(x => x.UserId == id) ?? throw new AppException(404, "User not found.");
+        if (u.UserId == ctx.UserId) throw new AppException(400, "You cannot delete your own account.");
+        if (u.Role == Roles.Admin) throw new AppException(400, "The administrator account cannot be deleted.");
+        if (await db.SalaryMonths.AnyAsync(m => m.GeneratedByUserId == id) || await db.ImportBatches.AnyAsync(b => b.UploadedByUserId == id))
+            throw new AppException(400, "This user has uploaded salary data or generated payslips, so the account cannot be deleted. Deactivate it instead.");
+        db.PasswordResets.RemoveRange(await db.PasswordResets.Where(p => p.UserId == id).ToListAsync());
+        db.Users.Remove(u);
+        log.Add(ctx, LogActions.UserDeleted, details: $"{u.FullName} ({u.Email})");
+        await db.SaveChangesAsync();
+    }
+
+    public async Task<string> ResetPasswordAsync(int id, RequestContext ctx)
+    {
+        var u = await db.Users.FirstOrDefaultAsync(x => x.UserId == id) ?? throw new AppException(404, "User not found.");
+        var pw = PasswordPolicy.Generate();
+        u.PasswordHash = hasher.Hash(pw); u.MustChangePassword = true; u.FailedLoginCount = 0; u.LockedUntil = null; u.UpdatedAt = clock.UtcNow;
+        log.Add(ctx, LogActions.UserPasswordReset, details: u.Email); await db.SaveChangesAsync(); return pw;      // shown once, never logged
+    }
+
+    /// <summary>One-time command: creates the first administrator; refuses if any user exists.</summary>
+    public async Task CreateFirstAdminAsync(string email, string name, string password)
+    {
+        if (await db.Users.AnyAsync()) throw new AppException(409, "A user already exists. The first-administrator command can only run on an empty system.");
+        if (!PasswordPolicy.IsValid(password)) throw new AppException(400, PasswordPolicy.Rule);
+        var now = clock.UtcNow;
+        db.Users.Add(new User { Email = email.Trim().ToLowerInvariant(), FullName = name, Designation = "System Administrator", Role = Roles.Admin, PasswordHash = hasher.Hash(password), MustChangePassword = true, CreatedAt = now, UpdatedAt = now });
+        await db.SaveChangesAsync();
+    }
+}
+
+public class ProfileService
+{
+    readonly IDb db; readonly ISignatureStore store; readonly ActivityLogService log; readonly IClock clock;
+    public ProfileService(IDb db, ISignatureStore s, ActivityLogService l, IClock c) { this.db = db; store = s; log = l; clock = c; }
+    public async Task<UserDto> GetAsync(int id) => UserDto.From(await db.Users.AsNoTracking().FirstAsync(u => u.UserId == id));
+    public async Task<UserDto> SaveSignatureAsync(int id, Stream image, RequestContext ctx)
+    {
+        var u = await db.Users.FirstAsync(x => x.UserId == id);
+        u.SignatureFile = await store.SaveAsync(image, u.SignatureFile); u.UpdatedAt = clock.UtcNow;
+        log.Add(ctx, LogActions.SignatureUploaded); await db.SaveChangesAsync(); return UserDto.From(u);
+    }
+    public async Task<UserDto> UpdateAsync(int id, UpdateProfileRequest r, RequestContext ctx)
+    {
+        var u = await db.Users.FirstAsync(x => x.UserId == id);
+        if (string.IsNullOrWhiteSpace(r.FullName) || string.IsNullOrWhiteSpace(r.Designation)) throw new AppException(400, "Name and designation are required.");
+        u.FullName = r.FullName.Trim(); u.Designation = r.Designation.Trim();
+        u.Mobile = string.IsNullOrWhiteSpace(r.Mobile) ? null : r.Mobile.Trim(); u.Department = string.IsNullOrWhiteSpace(r.Department) ? null : r.Department.Trim(); u.City = string.IsNullOrWhiteSpace(r.City) ? null : r.City.Trim();
+        u.UpdatedAt = clock.UtcNow;
+        log.Add(ctx, LogActions.ProfileUpdated); await db.SaveChangesAsync(); return UserDto.From(u);
+    }
+    public async Task<byte[]?> GetSignatureAsync(int id) { var u = await db.Users.AsNoTracking().FirstAsync(x => x.UserId == id); return await store.LoadAsync(u.SignatureFile); }
+}
+
+/// <summary>Values the request pipeline reads on every call (set from Settings).</summary>
+public static class RuntimeSettings { public static volatile int IdleMinutes = 30; }

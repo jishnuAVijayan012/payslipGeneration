@@ -1,0 +1,13 @@
+bin/
+obj/
+App_Data/
+.playwright-mcp/
+*.user
+
+frontend/node_modules/
+frontend/dist/
+backend/Payslip.Api/wwwroot/
+data/
+backups/
+deploy/certs/
+.env

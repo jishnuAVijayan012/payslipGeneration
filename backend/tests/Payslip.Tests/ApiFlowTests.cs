@@ -1,0 +1,172 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using ClosedXML.Excel;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Extensions.DependencyInjection;
+using Payslip.Application;
+using Xunit;
+
+namespace Payslip.Tests;
+
+public class Fixture : IDisposable
+{
+    public readonly string Dir = Path.Combine(Path.GetTempPath(), "payslip-test-" + Guid.NewGuid().ToString("N"));
+    public readonly WebApplicationFactory<Program> Factory;
+    public Fixture()
+    {
+        Directory.CreateDirectory(Dir);
+        Environment.SetEnvironmentVariable("Database__Provider", "sqlite"); Environment.SetEnvironmentVariable("Storage__Directory", Dir);
+        Environment.SetEnvironmentVariable("Security__Pbkdf2Iterations", "1000"); Environment.SetEnvironmentVariable("Security__RequireHttps", "false");
+        Environment.SetEnvironmentVariable("Security__AuthPerMinute", "10000"); Environment.SetEnvironmentVariable("Dev__LogOtp", "false");
+        Factory = new WebApplicationFactory<Program>();
+        using var s = Factory.Services.CreateScope();
+        s.ServiceProvider.GetRequiredService<UserService>().CreateFirstAdminAsync("admin@x.com", "Admin One", "Admin#1234").GetAwaiter().GetResult();
+    }
+    public void Dispose() { Factory.Dispose(); try { Directory.Delete(Dir, true); } catch { } }
+}
+
+public class Client
+{
+    public readonly HttpClient Http; string token = "";
+    public Client(Fixture f) { Http = f.Factory.CreateClient(new() { HandleCookies = true, AllowAutoRedirect = false }); }
+    public async Task Csrf() { var r = await Http.GetFromJsonAsync<JsonElement>("/api/auth/csrf"); token = r.GetProperty("token").GetString()!; }
+    HttpRequestMessage Req(HttpMethod m, string url, HttpContent? body) { var r = new HttpRequestMessage(m, url) { Content = body }; r.Headers.Add("X-XSRF-TOKEN", token); return r; }
+    public Task<HttpResponseMessage> Post(string url, object? body = null) => Http.SendAsync(Req(HttpMethod.Post, url, JsonContent.Create(body ?? new { })));
+    public Task<HttpResponseMessage> Put(string url, object body) => Http.SendAsync(Req(HttpMethod.Put, url, JsonContent.Create(body)));
+    public Task<HttpResponseMessage> Upload(string url, string name, byte[] bytes) { var f = new MultipartFormDataContent(); f.Add(new ByteArrayContent(bytes), "file", name); return Http.SendAsync(Req(HttpMethod.Post, url, f)); }
+    public async Task<HttpResponseMessage> Login(string e, string p) { await Csrf(); var r = await Post("/api/auth/login", new { email = e, password = p }); await Csrf(); return r; }
+    public static async Task<JsonElement> Js(HttpResponseMessage r) => JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement;
+}
+
+public class ApiFlowTests : IClassFixture<Fixture>
+{
+    readonly Fixture fx; public ApiFlowTests(Fixture f) { fx = f; }
+
+    static readonly string[] Hdr = { "EMPLOYEE CODE", "FULL NAME", "DESIGNATION", "BASIC & DA", "HRA", "TA", "MA", "CEA", "CBA", "PA", "OA", "PF", "ESI", "PTAX", "TDS", "MESS BILL", "LOAN", "ADVANCE", "MDED" };
+    static byte[] Book(params (string Sheet, object?[][] Rows)[] sheets)
+    {
+        using var wb = new XLWorkbook();
+        foreach (var (name, rows) in sheets)
+        {
+            var ws = wb.AddWorksheet(name);
+            if (rows.Length == 0) continue;
+            for (int c = 0; c < Hdr.Length; c++) ws.Cell(1, c + 1).Value = Hdr[c];
+            for (int r = 0; r < rows.Length; r++) for (int c = 0; c < rows[r].Length; c++) { var v = rows[r][c]; if (v is double d) ws.Cell(r + 2, c + 1).Value = d; else if (v is string s) ws.Cell(r + 2, c + 1).Value = s; }
+        }
+        using var ms = new MemoryStream(); wb.SaveAs(ms); return ms.ToArray();
+    }
+    static object?[] Emp(string code, string name, double basic, double pf) => new object?[] { code, name, "Engineer", basic, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, pf, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
+
+    async Task<Client> Admin() { var c = new Client(fx); var r = await c.Login("admin@x.com", "Admin#1234"); Assert.Equal(HttpStatusCode.OK, r.StatusCode); var u = await Client.Js(r); if (u.GetProperty("mustChangePassword").GetBoolean()) { var cp = await c.Post("/api/auth/change-password", new { current = "Admin#1234", @new = "Admin#5678" }); Assert.Equal(HttpStatusCode.OK, cp.StatusCode); } return c; }
+    async Task<Client> AdminAfterChange() { var c = new Client(fx); var r = await c.Login("admin@x.com", "Admin#5678"); if (r.StatusCode != HttpStatusCode.OK) return await Admin(); return c; }
+
+    [Fact]
+    public async Task FullFlow_Import_Edit_Pin_Generate_Lock_Unlock_Log()
+    {
+        var a = await AdminAfterChange();
+        // anti-forgery: a POST without the header is refused
+        var raw = await a.Http.PostAsJsonAsync("/api/auth/logout", new { }); Assert.Equal(HttpStatusCode.BadRequest, raw.StatusCode);
+        // PIN
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.Put("/api/settings/pin", new { pin = "123", confirm = "123" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await a.Put("/api/settings/pin", new { pin = "246810", confirm = "246810" })).StatusCode);
+        // import: SR0195 OCT 100000 / PF 8710
+        var book = Book(("SEP2026", Array.Empty<object?[]>()), ("OCT2026", new[] { Emp("SR0195", "Anju Thomas", 100000, 8710), Emp("SR0267", "Reeba Alex", 50000, 0) }));
+        var imp = await a.Upload("/api/import", "SALARY.xlsx", book); Assert.Equal(HttpStatusCode.OK, imp.StatusCode);
+        var ij = await Client.Js(imp); Assert.Equal(2, ij.GetProperty("employeesAdded").GetInt32()); Assert.Equal(2, ij.GetProperty("monthsAdded").GetInt32()); Assert.Equal(1, ij.GetProperty("sheetsSkipped").GetArrayLength());
+        // insert-only: same file again stores nothing new, changes nothing
+        var again = await Client.Js(await a.Upload("/api/import", "SALARY.xlsx", book)); Assert.Equal(0, again.GetProperty("monthsAdded").GetInt32()); Assert.Equal(2, again.GetProperty("rowsAlreadyStored").GetInt32());
+        // grid
+        Assert.Equal("2026-27", (await a.Http.GetFromJsonAsync<string[]>("/api/years"))![0]);
+        var emps = await a.Http.GetFromJsonAsync<JsonElement>("/api/employees?year=2026-27&page=1"); Assert.Equal(2, emps.GetProperty("total").GetInt32());
+        int id = emps.GetProperty("items")[0].GetProperty("id").GetInt32();
+        var grid = await a.Http.GetFromJsonAsync<JsonElement>($"/api/employees/{id}/months?year=2026-27");
+        Assert.Equal(12, grid.GetProperty("months").GetArrayLength()); Assert.Equal(16, grid.GetProperty("components").GetArrayLength());
+        var oct = grid.GetProperty("months").EnumerateArray().First(m => m.GetProperty("month").GetInt32() == 10);
+        Assert.Equal(91290m, oct.GetProperty("net").GetDecimal()); Assert.Equal(100000m, oct.GetProperty("totalEarnings").GetDecimal()); Assert.Equal(8710m, oct.GetProperty("totalDeductions").GetDecimal());
+        int mid = oct.GetProperty("id").GetInt32(); long rv = oct.GetProperty("rowVersion").GetInt64();
+        // validation: negative, 3 decimals, net below zero
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.Put($"/api/employees/{id}/months", new { year = "2026-27", months = new[] { new { id = mid, rowVersion = rv, lines = new Dictionary<string, decimal> { ["HRA"] = -1m } } } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.Put($"/api/employees/{id}/months", new { year = "2026-27", months = new[] { new { id = mid, rowVersion = rv, lines = new Dictionary<string, decimal> { ["HRA"] = 1.234m } } } })).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.Put($"/api/employees/{id}/months", new { year = "2026-27", months = new[] { new { id = mid, rowVersion = rv, lines = new Dictionary<string, decimal> { ["PF"] = 200000m } } } })).StatusCode);
+        // edit + stale version conflict
+        var ed = await a.Put($"/api/employees/{id}/months", new { year = "2026-27", months = new[] { new { id = mid, rowVersion = rv, lines = new Dictionary<string, decimal> { ["HRA"] = 1000m } } } }); Assert.Equal(HttpStatusCode.OK, ed.StatusCode);
+        Assert.Equal(HttpStatusCode.Conflict, (await a.Put($"/api/employees/{id}/months", new { year = "2026-27", months = new[] { new { id = mid, rowVersion = rv, lines = new Dictionary<string, decimal> { ["HRA"] = 2000m } } } })).StatusCode);
+        // wrong PIN, then right PIN
+        var bad = await a.Post("/api/payslips/generate", new { employeeId = id, salaryMonthIds = new[] { mid }, pin = "000000" }); Assert.Equal(HttpStatusCode.Forbidden, bad.StatusCode);
+        var ok = await a.Post("/api/payslips/generate", new { employeeId = id, salaryMonthIds = new[] { mid }, pin = "246810" });
+        Assert.Equal(HttpStatusCode.OK, ok.StatusCode); Assert.Equal("application/pdf", ok.Content.Headers.ContentType!.MediaType);
+        var pdf = await ok.Content.ReadAsByteArrayAsync(); Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString(pdf, 0, 4));
+        Assert.Contains("SeerooPaySlip-", ok.Content.Headers.ContentDisposition!.FileName!.Trim('"')); Assert.EndsWith("-OCT-2026.pdf", ok.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
+        // generated month is locked for editing and cannot be generated twice
+        var g2 = await a.Post("/api/payslips/generate", new { employeeId = id, salaryMonthIds = new[] { mid }, pin = "246810" }); Assert.Equal(HttpStatusCode.BadRequest, g2.StatusCode);
+        var grid2 = await a.Http.GetFromJsonAsync<JsonElement>($"/api/employees/{id}/months?year=2026-27");
+        long rv2 = grid2.GetProperty("months").EnumerateArray().First(m => m.GetProperty("month").GetInt32() == 10).GetProperty("rowVersion").GetInt64();
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.Put($"/api/employees/{id}/months", new { year = "2026-27", months = new[] { new { id = mid, rowVersion = rv2, lines = new Dictionary<string, decimal> { ["HRA"] = 5m } } } })).StatusCode);
+        // unlock needs a reason, then editing works again
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.Post($"/api/payslips/{mid}/unlock", new { reason = " " })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await a.Post($"/api/payslips/{mid}/unlock", new { reason = "Wrong HRA" })).StatusCode);
+        // activity log holds old/new values, PIN failure, generation and unlock
+        var log = await a.Http.GetFromJsonAsync<JsonElement>("/api/activity-log?page=1"); var items = log.GetProperty("items").EnumerateArray().ToList();
+        string[] actions = items.Select(i => i.GetProperty("action").GetString()!).ToArray();
+        foreach (var x in new[] { "Upload", "Edited", "PIN failed", "Generated", "Unlocked", "PIN changed" }) Assert.Contains(x, actions);
+        var edited = items.First(i => i.GetProperty("action").GetString() == "Edited"); Assert.Equal("0.00", edited.GetProperty("oldValue").GetString()); Assert.Equal("1000.00", edited.GetProperty("newValue").GetString());
+        Assert.DoesNotContain("246810", JsonSerializer.Serialize(log));
+    }
+
+    [Fact]
+    public async Task Import_Rules_RejectBadFiles_AndStoreNothing()
+    {
+        var a = await AdminAfterChange();
+        var badName = await a.Upload("/api/import", "x.xlsx", Book(("Sheet1", new[] { Emp("SR1", "A", 10, 0) }))); Assert.Equal(HttpStatusCode.UnprocessableEntity, badName.StatusCode);
+        var dup = await a.Upload("/api/import", "x.xlsx", Book(("JAN2027", new[] { Emp("SR1", "A", 10, 0), Emp("SR1", "A", 10, 0) }))); Assert.Equal(HttpStatusCode.UnprocessableEntity, dup.StatusCode);
+        var neg = await a.Upload("/api/import", "x.xlsx", Book(("JAN2027", new[] { Emp("SR1", "A", 10, 99) }))); Assert.Equal(HttpStatusCode.UnprocessableEntity, neg.StatusCode);   // deductions exceed earnings
+        var notXlsx = await a.Upload("/api/import", "x.xlsx", System.Text.Encoding.UTF8.GetBytes("hello")); Assert.Equal(HttpStatusCode.UnprocessableEntity, notXlsx.StatusCode);
+        var exe = await a.Upload("/api/import", "x.exe", Book(("JAN2027", new[] { Emp("SR1", "A", 10, 0) }))); Assert.Equal(HttpStatusCode.UnprocessableEntity, exe.StatusCode);
+        var emps = await a.Http.GetFromJsonAsync<JsonElement>("/api/employees?year=2027-28&page=1"); Assert.Equal(0, emps.GetProperty("total").GetInt32());
+        var ej = await Client.Js(dup); Assert.False(ej.GetProperty("ok").GetBoolean()); Assert.Contains(ej.GetProperty("messages").EnumerateArray(), m => m.GetProperty("text").GetString()!.Contains("duplicate"));
+    }
+
+    [Fact]
+    public async Task Pin_WrongFiveTimes_LocksGenerate_AndWrongPasswordLocksAccount()
+    {
+        var a = await AdminAfterChange();
+        await a.Put("/api/settings/pin", new { pin = "246810", confirm = "246810" });
+        var imp = await a.Upload("/api/import", "p.xlsx", Book(("FEB2027", new[] { Emp("SR9001", "Pin Test", 5000, 0) }))); Assert.Equal(HttpStatusCode.OK, imp.StatusCode);
+        var emps = await a.Http.GetFromJsonAsync<JsonElement>("/api/employees?year=2026-27&page=1");
+        var it = emps.GetProperty("items").EnumerateArray().First(e => e.GetProperty("code").GetString() == "SR9001"); int id = it.GetProperty("id").GetInt32();
+        var grid = await a.Http.GetFromJsonAsync<JsonElement>($"/api/employees/{id}/months?year=2026-27"); int mid = grid.GetProperty("months").EnumerateArray().First(m => m.GetProperty("hasData").GetBoolean()).GetProperty("id").GetInt32();
+        for (int i = 0; i < 5; i++) Assert.Equal(HttpStatusCode.Forbidden, (await a.Post("/api/payslips/generate", new { employeeId = id, salaryMonthIds = new[] { mid }, pin = "111111" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Locked, (await a.Post("/api/payslips/generate", new { employeeId = id, salaryMonthIds = new[] { mid }, pin = "246810" })).StatusCode);   // even the right PIN is refused during the lock
+
+        Assert.Equal(HttpStatusCode.OK, (await a.Post("/api/users", new { fullName = "Lock Me", email = "lock@x.com", role = "Accountant", designation = "Clerk", password = "Temp#1234" })).StatusCode);
+        var c = new Client(fx); await c.Csrf();
+        for (int i = 0; i < 5; i++) Assert.Equal(HttpStatusCode.Unauthorized, (await c.Post("/api/auth/login", new { email = "lock@x.com", password = "wrong" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Locked, (await c.Post("/api/auth/login", new { email = "lock@x.com", password = "Temp#1234" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task Unauthenticated_And_NonAdmin_AreRefused()
+    {
+        var anon = new Client(fx); await anon.Csrf();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.Http.GetAsync("/api/dashboard")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anon.Http.GetAsync("/api/users")).StatusCode);
+        var a = await AdminAfterChange();
+        var cu = await a.Post("/api/users", new { fullName = "Hari HR", email = "hr@x.com", role = "HR", designation = "HR Executive", password = "Temp#1234" }); Assert.Equal(HttpStatusCode.OK, cu.StatusCode);
+        var h = new Client(fx); var lr = await h.Login("hr@x.com", "Temp#1234"); Assert.Equal(HttpStatusCode.OK, lr.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await h.Http.GetAsync("/api/dashboard")).StatusCode);                   // must change password first
+        Assert.Equal(HttpStatusCode.OK, (await h.Post("/api/auth/change-password", new { current = "Temp#1234", @new = "Hr#56789a" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await h.Http.GetAsync("/api/dashboard")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await h.Http.GetAsync("/api/users")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await h.Put("/api/settings/pin", new { pin = "123456", confirm = "123456" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await h.Http.GetAsync("/api/activity-log")).StatusCode);
+    }
+
+    [Fact]
+    public async Task Signature_RejectsNonImages()
+    {
+        var a = await AdminAfterChange();
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.Upload("/api/profile/signature", "s.png", System.Text.Encoding.UTF8.GetBytes("<html>"))).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await a.Http.GetAsync("/api/profile/signature")).StatusCode);
+    }
+}

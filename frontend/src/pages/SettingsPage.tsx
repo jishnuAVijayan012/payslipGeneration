@@ -21,6 +21,7 @@ function GeneralCard() {
   const [error, setError] = useState<string | null>(null);
   const [ok, setOk] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [changing, setChanging] = useState(false);
   const [shownPin, setShownPin] = useState<string | null>(null);
   const [pinNote, setPinNote] = useState<string | null>(null);
 
@@ -37,6 +38,8 @@ function GeneralCard() {
     settings.getGeneral().then(setG).catch((e) => setError(errorText(e)));
   }, []);
 
+  const cancelChange = () => { setChanging(false); setPin(''); setConfirm(''); };
+
   const digits = (v: string) => v.replace(/\D/g, '').slice(0, 10);
   const wantsPin = pin.length > 0 || confirm.length > 0;
   const mismatch = confirm.length > 0 && pin !== confirm;
@@ -48,7 +51,7 @@ function GeneralCard() {
     try {
       await settings.setGeneral({ ...g, companyName: g.companyName.trim(), payslipPrefix: g.payslipPrefix.trim() });
       if (wantsPin) await settings.setPin(pin, confirm);
-      setPin(''); setConfirm(''); setShownPin(null); setPinNote(null);
+      setPin(''); setConfirm(''); setShownPin(null); setPinNote(null); setChanging(false);
       setOk(wantsPin ? 'Settings saved. The old PIN is no longer valid.' : 'Settings saved.');
       setStatus(await settings.status());
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
@@ -81,14 +84,26 @@ function GeneralCard() {
                 </IconButton>
               </InputAdornment>) } : undefined,
           }} />
-        <PasswordField label="New PIN" placeholder="Digits only" autoComplete="off" value={pin} onChange={(e) => setPin(digits(e.target.value))}
-          error={wantsPin && pin.length > 0 && pin.length !== g.pinLength} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 10 } }}
-          helperText={wantsPin && pin.length > 0 && pin.length !== g.pinLength ? `The PIN has exactly ${g.pinLength} digits.` : ' '} />
-        <PasswordField label="Confirm PIN" autoComplete="off" value={confirm} onChange={(e) => setConfirm(digits(e.target.value))}
-          error={mismatch} helperText={mismatch ? 'The PINs do not match.' : ' '} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 10 } }} />
+        {!changing && (
+          <Box sx={{ alignSelf: 'start', pt: '26px' }}>
+            <Button type="button" variant="outlined" onClick={() => setChanging(true)} sx={{ height: 42 }}>{status?.pinSet ? 'Change PIN' : 'Set PIN'}</Button>
+          </Box>
+        )}
+        {changing && (
+          <>
+            <PasswordField label="New PIN" placeholder="Digits only" autoComplete="off" value={pin} onChange={(e) => setPin(digits(e.target.value))}
+              error={wantsPin && pin.length > 0 && pin.length !== g.pinLength} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 10 } }}
+              helperText={wantsPin && pin.length > 0 && pin.length !== g.pinLength ? `The PIN has exactly ${g.pinLength} digits.` : ' '} />
+            <PasswordField label="Confirm PIN" autoComplete="off" value={confirm} onChange={(e) => setConfirm(digits(e.target.value))}
+              error={mismatch} helperText={mismatch ? 'The PINs do not match.' : ' '} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 10 } }} />
+            <Box sx={{ gridColumn: { md: '1 / -1' } }}>
+              <Button type="button" variant="text" onClick={cancelChange}>Cancel PIN change</Button>
+            </Box>
+          </>
+        )}
       </Box>
       <Typography sx={{ color: tokens.muted, fontSize: 13, mt: -1 }}>
-        One PIN for the whole company, used to generate and download payslips. Leave New PIN empty to keep the current one.
+        One PIN for the whole company, used to generate and download payslips. Press Change PIN to enter a new one; otherwise the current PIN is kept.
         {status?.pinSet && status.pinChangedAt ? ` Last changed ${formatDateTime(status.pinChangedAt)}.` : ''}
         {!status?.pinSet ? ' No PIN is set yet; nobody can generate payslips until you set one.' : ''}
         {' '}Use the eye to view or hide the current PIN.

@@ -162,8 +162,8 @@ export default function ProfilePage() {
           {pwOk && <Alert severity="success">{pwOk}</Alert>}
           <PasswordField label="Current password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
           <PasswordField label="New password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} helperText={PASSWORD_RULE} />
-          <TextField
-            label="Confirm new password" type="password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)}
+          <PasswordField
+            label="Confirm new password" autoComplete="new-password" value={pw2} onChange={(e) => setPw2(e.target.value)}
             error={pw2.length > 0 && pw !== pw2} helperText={pw2.length > 0 && pw !== pw2 ? 'The passwords do not match.' : ' '}
           />
           <Box><Button type="submit" variant="contained" disabled={pwBusy || !canSavePw}>Save</Button></Box>

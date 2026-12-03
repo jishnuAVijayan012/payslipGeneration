@@ -97,6 +97,7 @@ if (args.Length > 0 && args[0] is "migrate" or "create-admin")
     return 0;
 }
 if (cfg.GetValue("Database:AutoMigrate", provider == "sqlite")) { using var s = app.Services.CreateScope(); var db = s.ServiceProvider.GetRequiredService<AppDbContext>(); if (provider == "sqlite") await db.Database.EnsureCreatedAsync(); else await db.Database.MigrateAsync(); }
+if (!string.IsNullOrWhiteSpace(cfg["App:PublicUrl"])) AppInfo.PublicUrl = cfg["App:PublicUrl"]!;
 if (cfg.GetValue("Dev:LogOtp", false)) AuthService.OtpSink = (e, o) => Log.Warning("DEV ONLY: reset code for {Email} is {Otp}", e, o);
 
 try { using var s0 = app.Services.CreateScope(); RuntimeSettings.IdleMinutes = (await s0.ServiceProvider.GetRequiredService<SettingsService>().GetGeneralAsync()).SessionMinutes; } catch { }

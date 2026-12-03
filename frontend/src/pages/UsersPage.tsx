@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Alert, Button, Card, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, IconButton, Link, Switch, Table, TableBody, TableCell,
   TableHead, TableRow, Tooltip,
@@ -23,7 +23,8 @@ export default function UsersPage() {
   const { user: me } = useAuth();
   const [list, setList] = useState<User[]>([]);
   const [error, setError] = useState<string | null>(null);
-  const [ok, setOk] = useState<string | null>(null);
+  const location = useLocation();
+  const [ok, setOk] = useState<string | null>(() => (location.state as { flash?: string } | null)?.flash ?? null);
   const [toDelete, setToDelete] = useState<User | null>(null);
   const [busy, setBusy] = useState(false);
   const navigate = useNavigate();

@@ -9,6 +9,7 @@ export const routes: RouteObject[] = [
     children: [
       { path: '/login', ...page(() => import('./pages/LoginPage')) },
       { path: '/forgot', ...page(() => import('./pages/ForgotPage')) },
+      { path: '/set-password', ...page(() => import('./pages/SetPasswordPage')) },
     ],
   },
   {

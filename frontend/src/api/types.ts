@@ -7,6 +7,7 @@ export interface User {
   designation: string;
   role: Role;
   isActive: boolean;
+  welcomeMailSent?: boolean | null;
   mustChangePassword: boolean;
   hasSignature: boolean;
   employeeCode?: string | null;

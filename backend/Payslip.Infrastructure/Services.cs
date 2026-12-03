@@ -71,6 +71,18 @@ public class SmtpEmailSender : IEmailSender
         if (!string.IsNullOrEmpty(s.User)) await c.AuthenticateAsync(s.User, s.Password, ct);
         await c.SendAsync(m, ct); await c.DisconnectAsync(true, ct);
     }
+
+    public async Task SendHtmlAsync(SmtpSettings s, string to, string subject, string text, string html, byte[]? logoJpg, CancellationToken ct = default)
+    {
+        var m = new MimeMessage(); m.From.Add(MailboxAddress.Parse(s.Sender)); m.To.Add(MailboxAddress.Parse(to)); m.Subject = subject;
+        var b = new BodyBuilder { TextBody = text, HtmlBody = html };
+        if (logoJpg != null) { var img = b.LinkedResources.Add("logo.jpg", logoJpg, new ContentType("image", "jpeg")); img.ContentId = "logo"; }
+        m.Body = b.ToMessageBody();
+        using var c = new SmtpClient();
+        await c.ConnectAsync(s.Host, s.Port, s.Port == 465 ? SecureSocketOptions.SslOnConnect : s.Secure ? SecureSocketOptions.StartTls : SecureSocketOptions.None, ct);
+        if (!string.IsNullOrEmpty(s.User)) await c.AuthenticateAsync(s.User, s.Password, ct);
+        await c.SendAsync(m, ct); await c.DisconnectAsync(true, ct);
+    }
 }
 
 /// <summary>Reads .xlsx in memory; macros are not supported; unpacked size is capped at 50 MB.</summary>

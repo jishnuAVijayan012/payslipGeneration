@@ -60,9 +60,7 @@ public class SettingsService
 
     public async Task SetPinAsync(PinRequest r, RequestContext ctx)
     {
-        var len = (await GetGeneralAsync()).PinLength;
-        if (r.Pin is null || !Regex.IsMatch(r.Pin, @"^\d{4,10}$")) throw new AppException(400, "The PIN must be 4 to 10 digits.");
-        if (r.Pin.Length != len) throw new AppException(400, $"The PIN must have exactly {len} digits (see PIN length above).");
+        if (r.Pin is null || !Regex.IsMatch(r.Pin, @"^\d{6}$")) throw new AppException(400, "The PIN must be exactly 6 digits.");
         if (r.Pin != r.Confirm) throw new AppException(400, "The PIN and its confirmation do not match.");
         await Set("Pin.Hash", hasher.Hash(r.Pin)); await Set("Pin.Enc", secrets.Encrypt(r.Pin)); await Set("Pin.ChangedAt", clock.UtcNow.ToString("O"));
         log.Add(ctx, LogActions.PinChanged);            // never the PIN itself
@@ -74,18 +72,17 @@ public class SettingsService
     {
         int I(string? v, int d, params int[] ok) => int.TryParse(v, out var n) && ok.Contains(n) ? n : d;
         return new(await Get("Company.Name") ?? "SEEROO IT SOLUTIONS Pvt. Ltd.", await Get("Payslip.Prefix") ?? "",
-            I(await Get("Pin.Length"), 6, 4, 6, 8, 10), I(await Get("Session.Minutes"), 30, 15, 30, 60, 120),
+            PayslipRules.PinLength, I(await Get("Session.Minutes"), 30, 15, 30, 60, 120),
             await Get("Pin.RequireDownload") != "false", await Get("Payslip.EmailToEmployee") == "true");
     }
     public async Task SetGeneralAsync(GeneralSettingsDto r, RequestContext ctx)
     {
         if (string.IsNullOrWhiteSpace(r.CompanyName) || r.CompanyName.Length > 120) throw new AppException(400, "Enter the company name (up to 120 characters).");
         if ((r.PayslipPrefix ?? "").Length > 20) throw new AppException(400, "The payslip number prefix has at most 20 characters.");
-        if (r.PinLength is not (4 or 6 or 8 or 10)) throw new AppException(400, "PIN length must be 4, 6, 8 or 10.");
         if (r.SessionMinutes is not (15 or 30 or 60 or 120)) throw new AppException(400, "Session timeout must be 15, 30, 60 or 120 minutes.");
         await Set("Company.Name", r.CompanyName.Trim()); await Set("Payslip.Prefix", (r.PayslipPrefix ?? "").Trim());
         await Set("Pin.RequireDownload", r.RequirePinDownload ? "true" : "false"); await Set("Payslip.EmailToEmployee", r.EmailPayslip ? "true" : "false");
-        await Set("Pin.Length", r.PinLength.ToString()); await Set("Session.Minutes", r.SessionMinutes.ToString());
+        await Set("Session.Minutes", r.SessionMinutes.ToString());
         RuntimeSettings.IdleMinutes = r.SessionMinutes;
         log.Add(ctx, LogActions.SettingsChanged);
         await db.SaveChangesAsync();
@@ -194,7 +191,7 @@ public class AuthService
     {
         var email = Norm(r.Email); var u = await db.Users.FirstOrDefaultAsync(x => x.Email == email);
         var pr = u == null ? null : await db.PasswordResets.Where(p => p.UserId == u.UserId && p.UsedAt == null && p.VerifiedAt != null).OrderByDescending(p => p.ResetId).FirstOrDefaultAsync();
-        if (pr == null || pr.ResetTokenHash == null || pr.VerifiedAt < clock.UtcNow.AddMinutes(-10) || secrets.KeyedHash(r.ResetToken ?? "") != pr.ResetTokenHash) throw new AppException(400, "The reset session expired. Start again.");
+        if (pr == null || pr.ResetTokenHash == null || (pr.OtpHash == "invite" ? pr.ExpiresAt < clock.UtcNow : pr.VerifiedAt < clock.UtcNow.AddMinutes(-10)) || secrets.KeyedHash(r.ResetToken ?? "") != pr.ResetTokenHash) throw new AppException(400, "The reset session expired. Start again.");
         if (!PasswordPolicy.IsValid(r.Password)) throw new AppException(400, PasswordPolicy.Rule);
         u!.PasswordHash = hasher.Hash(r.Password!); u.MustChangePassword = false; u.FailedLoginCount = 0; u.LockedUntil = null; u.UpdatedAt = clock.UtcNow;
         foreach (var p in await db.PasswordResets.Where(p => p.UserId == u.UserId && p.UsedAt == null).ToListAsync()) p.UsedAt = clock.UtcNow;   // earlier OTPs cancelled
@@ -204,8 +201,9 @@ public class AuthService
 
 public class UserService
 {
-    readonly IDb db; readonly IPasswordHasher hasher; readonly IClock clock; readonly ActivityLogService log;
-    public UserService(IDb db, IPasswordHasher h, IClock c, ActivityLogService l) { this.db = db; hasher = h; clock = c; log = l; }
+    readonly IDb db; readonly IPasswordHasher hasher; readonly IClock clock; readonly ActivityLogService log; readonly SettingsService settings; readonly IEmailSender mail; readonly ISecretProtector secrets;
+    public UserService(IDb db, IPasswordHasher h, IClock c, ActivityLogService l, SettingsService st, IEmailSender m, ISecretProtector s) { this.db = db; hasher = h; clock = c; log = l; settings = st; mail = m; secrets = s; }
+    public const int InviteDays = 3;
 
     public async Task<List<UserDto>> ListAsync() => (await db.Users.AsNoTracking().Where(u => u.Role != Roles.Admin).OrderBy(u => u.FullName).ToListAsync()).Select(UserDto.From).ToList();
 
@@ -223,7 +221,30 @@ public class UserService
         await ApplyAccessAsync(u, r.Username, r.Permissions);
         u.IsActive = r.Active ?? true;
         db.Users.Add(u); log.Add(ctx, LogActions.UserCreated, details: $"{u.FullName} ({u.Email}), role {u.Role}"); await db.SaveChangesAsync();
-        return UserDto.From(u);
+        var sent = await SendWelcomeAsync(u);
+        return UserDto.From(u) with { WelcomeMailSent = sent };
+    }
+
+    /// <summary>Welcome mail with a one-time link to the Create password page (no OTP needed). The template lives here; it is not editable in the app.</summary>
+    async Task<bool> SendWelcomeAsync(User u)
+    {
+        var smtp = await settings.LoadSmtpAsync(); if (smtp == null) return false;
+        var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)); var now = clock.UtcNow;
+        foreach (var old in await db.PasswordResets.Where(p => p.UserId == u.UserId && p.UsedAt == null).ToListAsync()) old.UsedAt = now;
+        db.PasswordResets.Add(new PasswordReset { UserId = u.UserId, OtpHash = "invite", ResetTokenHash = secrets.KeyedHash(token), VerifiedAt = now, ExpiresAt = now.AddDays(InviteDays), CreatedAt = now });
+        await db.SaveChangesAsync();
+        var link = $"{AppInfo.PublicUrl.TrimEnd('/')}/set-password?email={Uri.EscapeDataString(u.Email)}&token={token}";
+        var first = System.Net.WebUtility.HtmlEncode(u.FullName.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? u.FullName);
+        var text = $"Hi {first},\n\nAn account has been created for you on {AppInfo.Name}. To finish setting it up, create your password using the link below:\n{link}\n\nThe link works for {InviteDays} days.\n\nThanks,\nThe {AppInfo.Name} Team\n{AppInfo.PublicUrl}";
+        var html = $@"<div style=""font-family:Arial,Helvetica,sans-serif;font-size:15px;color:#1b2733;max-width:560px"">
+<p><img src=""cid:logo"" alt=""{AppInfo.Name}"" width=""220"" style=""display:block;border:0""></p>
+<p>Hi {first},</p>
+<p>An account has been created for you on <strong>{AppInfo.Name}</strong>. To finish setting it up, create your password using the link below:</p>
+<p><a href=""{link}"" style=""display:inline-block;background:#1f6feb;color:#fff;text-decoration:none;padding:10px 18px;border-radius:6px"">Create your password</a></p>
+<p style=""font-size:13px;color:#5e6b78"">Or paste this address in your browser:<br><a href=""{link}"">{link}</a><br>The link works for {InviteDays} days.</p>
+<p>Thanks,<br>The {AppInfo.Name} Team<br><a href=""{AppInfo.PublicUrl}"">{AppInfo.PublicUrl}</a></p></div>";
+        byte[]? logo = null; var lp = Path.Combine(AppContext.BaseDirectory, "Assets", "email-logo.jpg"); if (File.Exists(lp)) logo = await File.ReadAllBytesAsync(lp);
+        try { await mail.SendHtmlAsync(smtp, u.Email, $"Your {AppInfo.Name} account", text, html, logo); return true; } catch { return false; }
     }
 
     public async Task<UserDto> UpdateAsync(int id, UpdateUserRequest r, RequestContext ctx)
@@ -347,3 +368,7 @@ public class ProfileService
 
 /// <summary>Values the request pipeline reads on every call (set from Settings).</summary>
 public static class RuntimeSettings { public static volatile int IdleMinutes = 30; }
+/// <summary>Fixed business rules (decided at the review of 1 December 2026).</summary>
+public static class PayslipRules { public const int PinLength = 6; }
+/// <summary>Where the web app is reached from outside; used for the link in the welcome email.</summary>
+public static class AppInfo { public static volatile string PublicUrl = "https://payslipdemo.worldatclick.com"; public const string Name = "Payslip Generation"; }

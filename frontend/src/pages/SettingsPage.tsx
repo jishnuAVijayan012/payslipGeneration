@@ -9,7 +9,8 @@ import { formatDateTime } from '../lib/dates';
 import { isValidEmail } from '../lib/password';
 import { tokens } from '../theme';
 
-const PIN_LENGTHS = [4, 6, 8, 10];
+/** Decided at the review of 1 December 2026: the PIN is always 6 digits and is not configurable. */
+const PIN_DIGITS = 6;
 const SESSIONS = [15, 30, 60, 120];
 
 /** One card as in the prototype: company options, then the Payslip PIN; a single Save settings button. */
@@ -43,7 +44,7 @@ function GeneralCard() {
   const digits = (v: string) => v.replace(/\D/g, '').slice(0, 10);
   const wantsPin = pin.length > 0 || confirm.length > 0;
   const mismatch = confirm.length > 0 && pin !== confirm;
-  const pinBad = wantsPin && (pin.length !== g.pinLength || pin !== confirm);
+  const pinBad = wantsPin && (pin.length !== PIN_DIGITS || pin !== confirm);
   const valid = g.companyName.trim().length > 0 && !pinBad;
 
   const save = async () => {
@@ -57,24 +58,21 @@ function GeneralCard() {
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
 
-  const four = { display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2,1fr)', lg: 'repeat(4,1fr)' }, gap: '18px 20px', alignItems: 'start' } as const;
+  const four = { display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2,1fr)', lg: 'repeat(3,1fr)' }, gap: '18px 20px', alignItems: 'start' } as const;
   return (
     <Card component="form" onSubmit={(e) => { e.preventDefault(); void save(); }} noValidate sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2.5 }}>
-      {error && <Alert severity="error" role="alert">{error}</Alert>}
+      {error && <Alert severity="error" role="alert" onClose={() => setError(null)}>{error}</Alert>}
       {ok && <Alert severity="success" onClose={() => setOk(null)}>{ok}</Alert>}
       <Box sx={four}>
         <TextField label="Company name" value={g.companyName} onChange={(e) => setG({ ...g, companyName: e.target.value })} />
         <TextField label="Payslip number prefix" value={g.payslipPrefix} placeholder="PS-2026-" onChange={(e) => setG({ ...g, payslipPrefix: e.target.value })} />
-        <TextField select label="Payslip PIN length" value={g.pinLength} onChange={(e) => setG({ ...g, pinLength: Number(e.target.value) })}>
-          {PIN_LENGTHS.map((n) => <MenuItem key={n} value={n}>{n}</MenuItem>)}
-        </TextField>
         <TextField select label="Session timeout" value={g.sessionMinutes} onChange={(e) => setG({ ...g, sessionMinutes: Number(e.target.value) })}>
           {SESSIONS.map((n) => <MenuItem key={n} value={n}>{n} minutes</MenuItem>)}
         </TextField>
       </Box>
       <Typography variant="h3">Payslip PIN</Typography>
       <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(3,1fr)' }, gap: '18px 20px', alignItems: 'start' }}>
-        <TextField label="Current PIN" value={status?.pinSet ? (shownPin ?? '•'.repeat(g.pinLength)) : 'Not set'} helperText={pinNote ?? ' '}
+        <TextField label="Current PIN" value={status?.pinSet ? (shownPin ?? '•'.repeat(PIN_DIGITS)) : 'Not set'} helperText={pinNote ?? ' '}
           slotProps={{
             htmlInput: { readOnly: true, 'aria-label': shownPin !== null ? 'Current PIN (visible)' : 'Current PIN (hidden)' },
             input: status?.pinSet ? { endAdornment: (
@@ -92,10 +90,10 @@ function GeneralCard() {
         {changing && (
           <>
             <PasswordField label="New PIN" placeholder="Digits only" autoComplete="off" value={pin} onChange={(e) => setPin(digits(e.target.value))}
-              error={wantsPin && pin.length > 0 && pin.length !== g.pinLength} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 10 } }}
-              helperText={wantsPin && pin.length > 0 && pin.length !== g.pinLength ? `The PIN has exactly ${g.pinLength} digits.` : ' '} />
+              error={wantsPin && pin.length > 0 && pin.length !== PIN_DIGITS} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: PIN_DIGITS } }}
+              helperText={wantsPin && pin.length > 0 && pin.length !== PIN_DIGITS ? `The PIN has exactly ${PIN_DIGITS} digits.` : ' '} />
             <PasswordField label="Confirm PIN" autoComplete="off" value={confirm} onChange={(e) => setConfirm(digits(e.target.value))}
-              error={mismatch} helperText={mismatch ? 'The PINs do not match.' : ' '} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: 10 } }} />
+              error={mismatch} helperText={mismatch ? 'The PINs do not match.' : ' '} slotProps={{ htmlInput: { inputMode: 'numeric', maxLength: PIN_DIGITS } }} />
             <Box sx={{ gridColumn: { md: '1 / -1' } }}>
               <Button type="button" variant="text" onClick={cancelChange}>Cancel PIN change</Button>
             </Box>
@@ -162,7 +160,7 @@ function EmailCard() {
   return (
     <Card sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Typography variant="h3">Email (OTP mailbox)</Typography>
-      {error && <Alert severity="error" role="alert">{error}</Alert>}
+      {error && <Alert severity="error" role="alert" onClose={() => setError(null)}>{error}</Alert>}
       {ok && <Alert severity="success" onClose={() => setOk(null)}>{ok}</Alert>}
       <Box component="form" onSubmit={(e) => { e.preventDefault(); void save(); }} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2,1fr)', lg: 'repeat(5,1fr)' }, gap: '18px 16px', alignItems: 'start' }}>
         <TextField label="SMTP server (host)" value={host} onChange={(e) => setHost(e.target.value)} required />

@@ -11,7 +11,7 @@ const ROLES: Role[] = ['HR', 'Accountant'];
 interface F { fullName: string; employeeCode: string; email: string; designation: string; role: Role; active: boolean }
 const EMPTY: F = { fullName: '', employeeCode: '', email: '', designation: '', role: 'HR', active: true };
 
-/** "Add new user" and "Edit user": only name, employee code, work email, designation, role and status. No password is set here; the user signs in with Forgot password. */
+/** "Add new user" and "Edit user": only name, employee code, work email, designation, role and status. No password is set here: when the user is created, a welcome email with a Create password link is sent. Forgot password works as well. */
 export default function UserFormPage() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -37,8 +37,12 @@ export default function UserFormPage() {
     setBusy(true); setError(null);
     const common = { fullName: f.fullName.trim(), role: f.role, designation: f.designation.trim(), employeeCode: f.employeeCode.trim() };
     try {
-      if (isNew) await api.create({ ...common, email: f.email.trim(), active: f.active });
-      else await api.update(Number(id), common);
+      if (isNew) {
+        const u = await api.create({ ...common, email: f.email.trim(), active: f.active });
+        navigate('/users', { state: { flash: u.welcomeMailSent ? `User created. A welcome email with a Create password link was sent to ${u.email}.` : 'User created, but the welcome email could not be sent. Check the Email settings, then ask the user to use Forgot password.' } });
+        return;
+      }
+      await api.update(Number(id), common);
       navigate('/users');
     } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };

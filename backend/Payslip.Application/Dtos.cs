@@ -4,7 +4,7 @@ namespace Payslip.Application;
 
 public record UserDto(int Id, string Email, string FullName, string Designation, string Role, bool IsActive, bool MustChangePassword, bool HasSignature,
     string? EmployeeCode = null, string? Mobile = null, string? DateOfBirth = null, string? City = null, string? Department = null, string? DateOfJoining = null,
-    string? Username = null, string[]? Permissions = null)
+    string? Username = null, string[]? Permissions = null, bool? WelcomeMailSent = null)
 {
     public static UserDto From(User u) => new(u.UserId, u.Email, u.FullName, u.Designation, u.Role, u.IsActive, u.MustChangePassword, !string.IsNullOrEmpty(u.SignatureFile),
         u.EmployeeCode, u.Mobile, u.DateOfBirth?.ToString("yyyy-MM-dd"), u.City, u.Department, u.DateOfJoining?.ToString("yyyy-MM-dd"),

@@ -24,7 +24,12 @@ public interface IDb
 public interface IPasswordHasher { string Hash(string secret); bool Verify(string hash, string secret); }
 public interface ISecretProtector { string Encrypt(string plain); string Decrypt(string cipher); string KeyedHash(string value); }
 public interface IClock { DateTime UtcNow { get; } }
-public interface IEmailSender { Task SendAsync(SmtpSettings s, string to, string subject, string body, CancellationToken ct = default); }
+public interface IEmailSender
+{
+    Task SendAsync(SmtpSettings s, string to, string subject, string body, CancellationToken ct = default);
+    /// <summary>HTML mail with a plain-text alternative; the optional logo is embedded and referenced in the HTML as cid:logo.</summary>
+    Task SendHtmlAsync(SmtpSettings s, string to, string subject, string text, string html, byte[]? logoJpg, CancellationToken ct = default);
+}
 public interface ISignatureStore
 {
     /// <summary>Validates by content (PNG/JPG, ≤1 MB, ≤1000×400), re-encodes and stores under a generated name. Returns the stored file name.</summary>

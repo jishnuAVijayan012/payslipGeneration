@@ -98,7 +98,7 @@ public class SettingsService
     {
         var host = await Get("Smtp.Host"); if (string.IsNullOrWhiteSpace(host)) return null;
         var pw = await Get("Smtp.Password");
-        return new(host, int.TryParse(await Get("Smtp.Port"), out var p) ? p : 587, (await Get("Smtp.Secure")) != "false", await Get("Smtp.User") ?? "", pw == null ? "" : secrets.Decrypt(pw), await Get("Smtp.Sender") ?? "");
+        return new(host, int.TryParse(await Get("Smtp.Port"), out var p) ? p : 587, true /* SSL/TLS is always on; the stored Smtp.Secure value is ignored */, await Get("Smtp.User") ?? "", pw == null ? "" : secrets.Decrypt(pw), await Get("Smtp.Sender") ?? "");
     }
     public async Task<EmailSettingsDto> GetEmailAsync()
     { var s = await LoadSmtpAsync(); return s == null ? new("", 587, true, "", "", false) : new(s.Host, s.Port, s.Secure, s.User, s.Sender, s.Password.Length > 0); }
@@ -106,7 +106,7 @@ public class SettingsService
     public async Task SetEmailAsync(EmailSettingsRequest r, RequestContext ctx)
     {
         if (string.IsNullOrWhiteSpace(r.Host) || r.Port is < 1 or > 65535 || string.IsNullOrWhiteSpace(r.Sender)) throw new AppException(400, "Enter the SMTP server, a valid port and the sender address.");
-        await Set("Smtp.Host", r.Host.Trim()); await Set("Smtp.Port", r.Port.ToString()); await Set("Smtp.Secure", r.Secure ? "true" : "false");
+        await Set("Smtp.Host", r.Host.Trim()); await Set("Smtp.Port", r.Port.ToString()); await Set("Smtp.Secure", "true");   // always on, whatever the request says
         await Set("Smtp.User", r.User?.Trim() ?? ""); await Set("Smtp.Sender", r.Sender.Trim());
         if (!string.IsNullOrEmpty(r.Password)) await Set("Smtp.Password", secrets.Encrypt(r.Password));   // encrypted; omitted = keep
         log.Add(ctx, LogActions.EmailSettingsChanged);              // never the password

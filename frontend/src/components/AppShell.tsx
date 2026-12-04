@@ -24,7 +24,7 @@ export interface NavItem {
 
 export const NAV: NavItem[] = [
   { to: '/dashboard', label: 'Dashboard', icon: <PIcon name="dash" />, match: '/dashboard' },
-  { to: '/wizard/upload', label: 'Payslip Wizard', icon: <PIcon name="wiz" />, hideForAdmin: true, match: '/wizard' },
+  { to: '/wizard/upload', label: 'Payslip Wizard', icon: <PIcon name="wiz" />, match: '/wizard' },
   { to: '/users', label: 'Users', icon: <PIcon name="users" />, admin: true, match: '/users' },
   { to: '/activity-log', label: 'Activity Log', icon: <PIcon name="log" />, admin: true, match: '/activity-log' },
   { to: '/settings', label: 'Settings', icon: <PIcon name="set" />, admin: true, match: '/settings' },

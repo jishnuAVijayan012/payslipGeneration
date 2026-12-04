@@ -1,9 +1,7 @@
 import { useState, type ReactNode } from 'react';
-import { roleLabel } from '../lib/role';
 import { Alert, Box, Chip, IconButton, InputAdornment, TextField, Typography, type TextFieldProps } from '@mui/material';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
-import { Link as RouterLink } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { tokens } from '../theme';
 import type { Message } from '../api/types';

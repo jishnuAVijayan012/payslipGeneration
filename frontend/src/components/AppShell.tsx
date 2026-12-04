@@ -71,7 +71,6 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
                 sx={{
                   borderRadius: '12px', py: 1.5, color: active ? tokens.brand : '#3e3e3c',
                   bgcolor: active ? tokens.brandSoft : undefined, fontWeight: active ? 600 : 400,
-                  boxShadow: active ? `inset 4px 0 0 ${tokens.brand}` : undefined,
                   '&:hover': { bgcolor: tokens.brandSoft, color: tokens.brand },
                 }}
               >

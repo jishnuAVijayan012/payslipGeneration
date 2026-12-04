@@ -39,7 +39,7 @@ export default function UserFormPage() {
     try {
       if (isNew) {
         const u = await api.create({ ...common, email: f.email.trim(), active: f.active });
-        navigate('/users', { state: { flash: u.welcomeMailSent ? `User created. A welcome email with a Create password link was sent to ${u.email}.` : 'User created, but the welcome email could not be sent. Check the Email settings, then ask the user to use Forgot password.' } });
+        navigate('/users', { state: { flash: u.welcomeMailSent === false ? 'User created, but no welcome email was sent because Email settings are not configured. Set them up in Settings, then ask the user to use Forgot password.' : `User created. A welcome email with a Create password link is being sent to ${u.email}.` } });
         return;
       }
       await api.update(Number(id), common);

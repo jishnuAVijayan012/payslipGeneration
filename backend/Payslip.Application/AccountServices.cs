@@ -225,8 +225,19 @@ public class UserService
         try { await db.SaveChangesAsync(); }
         catch (Exception ex) { logger.LogError(ex, "Create user failed while saving {Email} (role {Role}) by user {ActorId}", email, r.Role, ctx.UserId); throw; }
         logger.LogInformation("User {UserId} {Email} created by user {ActorId}", u.UserId, u.Email, ctx.UserId);
-        var sent = await SendWelcomeAsync(u);
-        return UserDto.From(u) with { WelcomeMailSent = sent };
+        // The welcome mail is sent in the background (see SendWelcomeToAsync), so create does not wait for the mail server.
+        // WelcomeMailSent: null = queued, false = not sent because no mailbox is configured.
+        bool configured; try { configured = await settings.LoadSmtpAsync() != null; } catch { configured = true; }   // a broken setting is reported by the background send's log
+        if (!configured) logger.LogWarning("Welcome mail for user {UserId} not sent: SMTP is not configured", u.UserId);
+        return UserDto.From(u) with { WelcomeMailSent = configured ? null : false };
+    }
+
+    /// <summary>Called from a background scope after create; never throws, logs the outcome.</summary>
+    public async Task SendWelcomeToAsync(int userId)
+    {
+        var u = await db.Users.FirstOrDefaultAsync(x => x.UserId == userId);
+        if (u == null) { logger.LogWarning("Welcome mail skipped: user {UserId} no longer exists", userId); return; }
+        await SendWelcomeAsync(u);
     }
 
     /// <summary>Welcome mail with a one-time link to the Create password page (no OTP needed). The template lives here; it is not editable in the app.</summary>

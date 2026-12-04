@@ -206,13 +206,15 @@ public class UserService
     public UserService(IDb db, IPasswordHasher h, IClock c, ActivityLogService l, SettingsService st, IEmailSender m, ISecretProtector s, ILogger<UserService> logger) { this.db = db; hasher = h; clock = c; log = l; settings = st; mail = m; secrets = s; this.logger = logger; }
     public const int InviteDays = 3;
 
-    /// <summary>The list also says, per user, whether a welcome email was sent after the account was created (taken from the activity log: "Welcome email sent" with the user's address, dated after the account's creation). The Users page shows Resend only when it was not.</summary>
+    /// <summary>The list also says, per user, whether a welcome email was sent after the account was created (taken from the activity log: "Welcome email sent" for the user's address dated after the account's creation, or the user has already set a password or signed in). The Users page shows Resend only when it was not.</summary>
     public async Task<List<UserDto>> ListAsync()
     {
         var users = await db.Users.AsNoTracking().Where(u => u.Role != Roles.Admin).OrderBy(u => u.FullName).ToListAsync();
         var sent = await db.ActivityLog.AsNoTracking().Where(l => l.Action == LogActions.WelcomeMailSent && l.Details != null).Select(l => new { l.Details, l.At }).ToListAsync();
         var lastSent = sent.GroupBy(x => x.Details!.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.Max(x => x.At));
-        return users.Select(u => UserDto.From(u) with { WelcomeEmailSent = lastSent.TryGetValue(u.Email.ToLowerInvariant(), out var at) && at >= u.CreatedAt }).ToList();
+        // A user who has already created a password or signed in obviously got the invitation, even if the send was never recorded (accounts created before sends were logged).
+        var active = (await db.ActivityLog.AsNoTracking().Where(l => (l.Action == LogActions.Login || l.Action == LogActions.PasswordReset) && l.UserId != null).Select(l => l.UserId!.Value).Distinct().ToListAsync()).ToHashSet();
+        return users.Select(u => UserDto.From(u) with { WelcomeEmailSent = (lastSent.TryGetValue(u.Email.ToLowerInvariant(), out var at) && at >= u.CreatedAt) || active.Contains(u.UserId) }).ToList();
     }
 
     public async Task<UserDto> CreateAsync(CreateUserRequest r, RequestContext ctx)

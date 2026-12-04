@@ -8,6 +8,8 @@ export interface User {
   role: Role;
   isActive: boolean;
   welcomeMailSent?: boolean | null;
+  /** True when a welcome email was already sent after the account was created (list only). */
+  welcomeEmailSent?: boolean | null;
   mustChangePassword: boolean;
   hasSignature: boolean;
   employeeCode?: string | null;

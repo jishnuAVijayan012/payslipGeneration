@@ -254,6 +254,7 @@ admin.MapPost("/users", async (CreateUserRequest r, UserService s, HttpContext c
 admin.MapPut("/users/{id:int}", async (int id, UpdateUserRequest r, UserService s, HttpContext c) => Results.Ok(await s.UpdateAsync(id, r, Ctx(c))));
 admin.MapPost("/users/{id:int}/active", async (int id, ActiveRequest r, UserService s, HttpContext c) => Results.Ok(await s.SetActiveAsync(id, r.Active, Ctx(c))));
 admin.MapDelete("/users/{id:int}", async (int id, UserService s, HttpContext c) => { await s.DeleteAsync(id, Ctx(c)); return Results.Ok(new { ok = true, deleted = id }); });
+admin.MapPost("/users/{id:int}/welcome-email", async (int id, UserService s, HttpContext c) => { var (sent, reason) = await s.ResendWelcomeAsync(id, Ctx(c)); return Results.Ok(new { sent, reason }); });
 admin.MapPost("/users/{id:int}/reset-password", async (int id, UserService s, HttpContext c) => Results.Ok(new { password = await s.ResetPasswordAsync(id, Ctx(c)) }));
 secured.MapGet("/settings/pin-length", async (SettingsService s) => Results.Ok(new { pinLength = (await s.GetGeneralAsync()).PinLength }));
 admin.MapGet("/settings/status", async (SettingsService s) => { var (set, at) = await s.PinStatusAsync(); return Results.Ok(new { pinSet = set, pinChangedAt = at }); });

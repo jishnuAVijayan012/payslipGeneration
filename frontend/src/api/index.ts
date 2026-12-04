@@ -49,6 +49,7 @@ export const users = {
   update: (id: number, b: UpdateUserRequest) => request<User>(`/users/${id}`, { method: 'PUT', json: b }),
   remove: (id: number) => request<void>(`/users/${id}`, { method: 'DELETE' }),
   setActive: (id: number, active: boolean) => request<User>(`/users/${id}/active`, { json: { active } }),
+  resendWelcome: (id: number) => request<{ sent: boolean; reason?: string | null }>(`/users/${id}/welcome-email`, { method: 'POST' }),
   resetPassword: (id: number) => request<{ password: string }>(`/users/${id}/reset-password`, { method: 'POST' }),
 };
 

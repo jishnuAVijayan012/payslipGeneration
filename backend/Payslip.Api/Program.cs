@@ -117,20 +117,30 @@ app.Use(async (c, next) =>
 });
 app.Use(async (c, next) =>
 {
+    // Every response error carries the same traceId that is written to the server log, so a failed request can be found by that id.
+    var traceId = c.TraceIdentifier;
+    c.Response.OnStarting(() => { c.Response.Headers["X-Trace-Id"] = traceId; return Task.CompletedTask; });
     try { await next(); }
     catch (AppException ex) when (!c.Response.HasStarted)
     {
+        if (ex.Status >= 500) Log.Error(ex, "{Method} {Path} failed with {Status} [{TraceId}] user {UserId}", c.Request.Method, c.Request.Path, ex.Status, traceId, c.User.FindFirstValue(ClaimTypes.NameIdentifier));
+        else Log.Information("{Method} {Path} rejected {Status}: {Message} [{TraceId}]", c.Request.Method, c.Request.Path, ex.Status, ex.Message, traceId);
         c.Response.StatusCode = ex.Status; c.Response.ContentType = "application/json";
-        await c.Response.WriteAsJsonAsync(new { ok = false, error = ex.Message, code = ex.Code, messages = ex.Messages.Count > 0 ? ex.Messages : null });
+        await c.Response.WriteAsJsonAsync(new { ok = false, error = ex.Message, code = ex.Code, traceId, messages = ex.Messages.Count > 0 ? ex.Messages : null });
     }
-    catch (DbUpdateConcurrencyException) when (!c.Response.HasStarted)
+    catch (DbUpdateConcurrencyException ex) when (!c.Response.HasStarted)
     {
-        c.Response.StatusCode = 409; await c.Response.WriteAsJsonAsync(new { error = "This data was changed by someone else. Reload and try again." });
+        Log.Warning(ex, "{Method} {Path} concurrency conflict [{TraceId}]", c.Request.Method, c.Request.Path, traceId);
+        c.Response.StatusCode = 409; await c.Response.WriteAsJsonAsync(new { ok = false, error = "This data was changed by someone else. Reload and try again.", code = "conflict", traceId });
     }
     catch (Exception ex) when (!c.Response.HasStarted)
     {
-        Log.Error(ex, "Unhandled error on {Path}", c.Request.Path);
-        c.Response.StatusCode = 500; await c.Response.WriteAsJsonAsync(new { error = "Something went wrong. Please try again." });
+        var inner = ex.InnerException?.Message;
+        Log.Error(ex, "Unhandled {ExceptionType} on {Method} {Path} [{TraceId}] user {UserId}: {Message} | inner: {Inner}", ex.GetType().Name, c.Request.Method, c.Request.Path, traceId, c.User.FindFirstValue(ClaimTypes.NameIdentifier), ex.Message, inner);
+        c.Response.StatusCode = 500; c.Response.ContentType = "application/json";
+        // Production hides internals; Development (and Diagnostics:Detail=true) also returns the real reason.
+        var detail = app.Environment.IsDevelopment() || cfg.GetValue("Diagnostics:Detail", false) ? $"{ex.GetType().Name}: {inner ?? ex.Message}" : null;
+        await c.Response.WriteAsJsonAsync(new { ok = false, error = "Something went wrong. Please try again.", code = "server_error", traceId, detail });
     }
 });
 if (swaggerOn)
@@ -230,7 +240,7 @@ admin.MapGet("/users", async (UserService s) => Results.Ok(await s.ListAsync()))
 admin.MapPost("/users", async (CreateUserRequest r, UserService s, HttpContext c) => Results.Ok(await s.CreateAsync(r, Ctx(c))));
 admin.MapPut("/users/{id:int}", async (int id, UpdateUserRequest r, UserService s, HttpContext c) => Results.Ok(await s.UpdateAsync(id, r, Ctx(c))));
 admin.MapPost("/users/{id:int}/active", async (int id, ActiveRequest r, UserService s, HttpContext c) => Results.Ok(await s.SetActiveAsync(id, r.Active, Ctx(c))));
-admin.MapDelete("/users/{id:int}", async (int id, UserService s, HttpContext c) => { await s.DeleteAsync(id, Ctx(c)); return Results.Ok(); });
+admin.MapDelete("/users/{id:int}", async (int id, UserService s, HttpContext c) => { await s.DeleteAsync(id, Ctx(c)); return Results.Ok(new { ok = true, deleted = id }); });
 admin.MapPost("/users/{id:int}/reset-password", async (int id, UserService s, HttpContext c) => Results.Ok(new { password = await s.ResetPasswordAsync(id, Ctx(c)) }));
 secured.MapGet("/settings/pin-length", async (SettingsService s) => Results.Ok(new { pinLength = (await s.GetGeneralAsync()).PinLength }));
 admin.MapGet("/settings/status", async (SettingsService s) => { var (set, at) = await s.PinStatusAsync(); return Results.Ok(new { pinSet = set, pinChangedAt = at }); });

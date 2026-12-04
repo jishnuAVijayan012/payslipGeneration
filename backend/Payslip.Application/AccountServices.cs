@@ -1,6 +1,7 @@
 using System.Security.Cryptography;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Payslip.Domain;
 
 namespace Payslip.Application;
@@ -201,8 +202,8 @@ public class AuthService
 
 public class UserService
 {
-    readonly IDb db; readonly IPasswordHasher hasher; readonly IClock clock; readonly ActivityLogService log; readonly SettingsService settings; readonly IEmailSender mail; readonly ISecretProtector secrets;
-    public UserService(IDb db, IPasswordHasher h, IClock c, ActivityLogService l, SettingsService st, IEmailSender m, ISecretProtector s) { this.db = db; hasher = h; clock = c; log = l; settings = st; mail = m; secrets = s; }
+    readonly IDb db; readonly IPasswordHasher hasher; readonly IClock clock; readonly ActivityLogService log; readonly SettingsService settings; readonly IEmailSender mail; readonly ISecretProtector secrets; readonly ILogger<UserService> logger;
+    public UserService(IDb db, IPasswordHasher h, IClock c, ActivityLogService l, SettingsService st, IEmailSender m, ISecretProtector s, ILogger<UserService> logger) { this.db = db; hasher = h; clock = c; log = l; settings = st; mail = m; secrets = s; this.logger = logger; }
     public const int InviteDays = 3;
 
     public async Task<List<UserDto>> ListAsync() => (await db.Users.AsNoTracking().Where(u => u.Role != Roles.Admin).OrderBy(u => u.FullName).ToListAsync()).Select(UserDto.From).ToList();
@@ -220,7 +221,10 @@ public class UserService
         ApplyDetails(u, r.EmployeeCode, r.Mobile, r.DateOfBirth, r.City, r.Department, r.DateOfJoining);
         await ApplyAccessAsync(u, r.Username, r.Permissions);
         u.IsActive = r.Active ?? true;
-        db.Users.Add(u); log.Add(ctx, LogActions.UserCreated, details: $"{u.FullName} ({u.Email}), role {u.Role}"); await db.SaveChangesAsync();
+        db.Users.Add(u); log.Add(ctx, LogActions.UserCreated, details: $"{u.FullName} ({u.Email}), role {u.Role}");
+        try { await db.SaveChangesAsync(); }
+        catch (Exception ex) { logger.LogError(ex, "Create user failed while saving {Email} (role {Role}) by user {ActorId}", email, r.Role, ctx.UserId); throw; }
+        logger.LogInformation("User {UserId} {Email} created by user {ActorId}", u.UserId, u.Email, ctx.UserId);
         var sent = await SendWelcomeAsync(u);
         return UserDto.From(u) with { WelcomeMailSent = sent };
     }
@@ -228,7 +232,15 @@ public class UserService
     /// <summary>Welcome mail with a one-time link to the Create password page (no OTP needed). The template lives here; it is not editable in the app.</summary>
     async Task<bool> SendWelcomeAsync(User u)
     {
-        var smtp = await settings.LoadSmtpAsync(); if (smtp == null) return false;
+        // The account already exists at this point, so nothing here may fail the request: every problem is logged and reported as welcomeMailSent=false.
+        try { return await SendWelcomeCoreAsync(u); }
+        catch (Exception ex) { logger.LogError(ex, "Welcome mail for user {UserId} {Email} failed ({Type}: {Message})", u.UserId, u.Email, ex.GetType().Name, ex.InnerException?.Message ?? ex.Message); return false; }
+    }
+
+    async Task<bool> SendWelcomeCoreAsync(User u)
+    {
+        var smtp = await settings.LoadSmtpAsync();
+        if (smtp == null) { logger.LogWarning("Welcome mail for user {UserId} not sent: SMTP is not configured", u.UserId); return false; }
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)); var now = clock.UtcNow;
         foreach (var old in await db.PasswordResets.Where(p => p.UserId == u.UserId && p.UsedAt == null).ToListAsync()) old.UsedAt = now;
         db.PasswordResets.Add(new PasswordReset { UserId = u.UserId, OtpHash = "invite", ResetTokenHash = secrets.KeyedHash(token), VerifiedAt = now, ExpiresAt = now.AddDays(InviteDays), CreatedAt = now });
@@ -244,7 +256,8 @@ public class UserService
 <p style=""font-size:13px;color:#5e6b78"">Or paste this address in your browser:<br><a href=""{link}"">{link}</a><br>The link works for {InviteDays} days.</p>
 <p>Thanks,<br>The {AppInfo.Name} Team<br><a href=""{AppInfo.PublicUrl}"">{AppInfo.PublicUrl}</a></p></div>";
         byte[]? logo = null; var lp = Path.Combine(AppContext.BaseDirectory, "Assets", "email-logo.jpg"); if (File.Exists(lp)) logo = await File.ReadAllBytesAsync(lp);
-        try { await mail.SendHtmlAsync(smtp, u.Email, $"Your {AppInfo.Name} account", text, html, logo); return true; } catch { return false; }
+        try { await mail.SendHtmlAsync(smtp, u.Email, $"Your {AppInfo.Name} account", text, html, logo); logger.LogInformation("Welcome mail sent to user {UserId} {Email}", u.UserId, u.Email); return true; }
+        catch (Exception ex) { logger.LogError(ex, "Welcome mail to {Email} could not be sent via {Host}:{Port} ({Type}: {Message})", u.Email, smtp.Host, smtp.Port, ex.GetType().Name, ex.Message); return false; }
     }
 
     public async Task<UserDto> UpdateAsync(int id, UpdateUserRequest r, RequestContext ctx)
@@ -321,7 +334,9 @@ public class UserService
         db.PasswordResets.RemoveRange(await db.PasswordResets.Where(p => p.UserId == id).ToListAsync());
         db.Users.Remove(u);
         log.Add(ctx, LogActions.UserDeleted, details: $"{u.FullName} ({u.Email})");
-        await db.SaveChangesAsync();
+        try { await db.SaveChangesAsync(); }
+        catch (DbUpdateException ex) { logger.LogError(ex, "Delete user {UserId} failed: {Message}", id, ex.InnerException?.Message ?? ex.Message); throw new AppException(500, "The user could not be deleted. The database refused the change (check that the database account may DELETE on Users and PasswordResets).", code: "user_delete_failed"); }
+        logger.LogInformation("User {UserId} {Email} deleted by user {ActorId}", id, u.Email, ctx.UserId);
     }
 
     public async Task<string> ResetPasswordAsync(int id, RequestContext ctx)

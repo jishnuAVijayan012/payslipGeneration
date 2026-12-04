@@ -284,7 +284,9 @@ public class UserService
 <p><a href=""{link}"" style=""display:inline-block;background:#1f6feb;color:#fff;text-decoration:none;padding:10px 18px;border-radius:6px"">Create your password</a></p>
 <p style=""font-size:13px;color:#5e6b78"">Or paste this address in your browser:<br><a href=""{link}"">{link}</a><br>The link works for {InviteDays} days.</p>
 <p>Thanks,<br>The {AppInfo.Name} Team<br><a href=""{AppInfo.PublicUrl}"">{AppInfo.PublicUrl}</a></p></div>";
-        byte[]? logo = null; var lp = Path.Combine(AppContext.BaseDirectory, "Assets", "email-logo.jpg"); if (File.Exists(lp)) logo = await File.ReadAllBytesAsync(lp);
+        byte[]? logo = null; var lp = Path.Combine(AppContext.BaseDirectory, "Assets", "email-logo.jpg");
+        try { if (File.Exists(lp)) logo = await File.ReadAllBytesAsync(lp); }
+        catch (Exception ex) { logger.LogWarning(ex, "Welcome mail: the logo {Path} could not be read ({Message}); sending without the logo", lp, ex.Message); }   // a missing logo must never stop the mail
         try { await mail.SendHtmlAsync(smtp, u.Email, $"Your {AppInfo.Name} account", text, html, logo); logger.LogInformation("Welcome mail sent to user {UserId} {Email}", u.UserId, u.Email); return (true, null); }
         catch (Exception ex) { var why = $"{ex.GetType().Name}: {ex.Message}"; logger.LogError(ex, "Welcome mail to {Email} could not be sent via {Host}:{Port} ({Reason})", u.Email, smtp.Host, smtp.Port, why); return (false, Trunc($"{smtp.Host}:{smtp.Port} {why}")); }
     }

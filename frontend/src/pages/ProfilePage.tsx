@@ -132,7 +132,7 @@ export default function ProfilePage() {
         </Box>
       </Card>
 
-      {user.role !== 'Admin' && <Card sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <Card sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2 }}>
         <Typography variant="h2">Signature</Typography>
         <Box sx={{ border: `1px dashed ${tokens.line}`, borderRadius: 2, p: 2, minHeight: 100, display: 'grid', placeItems: 'center', maxWidth: 520 }}>
           {user.hasSignature && !imgFailed ? (
@@ -153,7 +153,7 @@ export default function ProfilePage() {
           </Button>
           <Typography variant="body2" sx={{ color: tokens.muted, mt: 1 }}>PNG or JPG, at most 1 MB and 1000 by 400 pixels. A new upload replaces the old one.</Typography>
         </Box>
-      </Card>}
+      </Card>
 
       <Card sx={{ p: 3 }}>
         <Typography variant="h2" sx={{ mb: 2 }}>Change password</Typography>

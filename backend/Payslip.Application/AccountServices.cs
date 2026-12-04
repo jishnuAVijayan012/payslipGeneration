@@ -232,26 +232,34 @@ public class UserService
         return UserDto.From(u) with { WelcomeMailSent = configured ? null : false };
     }
 
-    /// <summary>Called from a background scope after create; never throws, logs the outcome.</summary>
+    /// <summary>Called from a background scope after create; never throws. The outcome is logged and also written to the activity log (admin sees it in the app).</summary>
     public async Task SendWelcomeToAsync(int userId)
     {
         var u = await db.Users.FirstOrDefaultAsync(x => x.UserId == userId);
         if (u == null) { logger.LogWarning("Welcome mail skipped: user {UserId} no longer exists", userId); return; }
-        await SendWelcomeAsync(u);
+        var (ok, reason) = await SendWelcomeAsync(u);
+        try
+        {
+            var sys = new RequestContext(null, "system", "", null, null);
+            await log.WriteAsync(sys, ok ? LogActions.WelcomeMailSent : LogActions.WelcomeMailFailed, details: ok ? u.Email : $"{u.Email}: {reason}");
+        }
+        catch (Exception ex) { logger.LogError(ex, "Could not write the welcome mail result for user {UserId} to the activity log", userId); }
     }
 
     /// <summary>Welcome mail with a one-time link to the Create password page (no OTP needed). The template lives here; it is not editable in the app.</summary>
-    async Task<bool> SendWelcomeAsync(User u)
+    async Task<(bool Ok, string? Reason)> SendWelcomeAsync(User u)
     {
         // The account already exists at this point, so nothing here may fail the request: every problem is logged and reported as welcomeMailSent=false.
         try { return await SendWelcomeCoreAsync(u); }
-        catch (Exception ex) { logger.LogError(ex, "Welcome mail for user {UserId} {Email} failed ({Type}: {Message})", u.UserId, u.Email, ex.GetType().Name, ex.InnerException?.Message ?? ex.Message); return false; }
+        catch (Exception ex) { var why = $"{ex.GetType().Name}: {ex.InnerException?.Message ?? ex.Message}"; logger.LogError(ex, "Welcome mail for user {UserId} {Email} failed ({Reason})", u.UserId, u.Email, why); return (false, Trunc(why)); }
     }
 
-    async Task<bool> SendWelcomeCoreAsync(User u)
+    static string Trunc(string t) => t.Length <= 300 ? t : t[..300];
+
+    async Task<(bool Ok, string? Reason)> SendWelcomeCoreAsync(User u)
     {
         var smtp = await settings.LoadSmtpAsync();
-        if (smtp == null) { logger.LogWarning("Welcome mail for user {UserId} not sent: SMTP is not configured", u.UserId); return false; }
+        if (smtp == null) { logger.LogWarning("Welcome mail for user {UserId} not sent: SMTP is not configured", u.UserId); return (false, "SMTP is not configured"); }
         var token = Convert.ToHexString(RandomNumberGenerator.GetBytes(24)); var now = clock.UtcNow;
         foreach (var old in await db.PasswordResets.Where(p => p.UserId == u.UserId && p.UsedAt == null).ToListAsync()) old.UsedAt = now;
         db.PasswordResets.Add(new PasswordReset { UserId = u.UserId, OtpHash = "invite", ResetTokenHash = secrets.KeyedHash(token), VerifiedAt = now, ExpiresAt = now.AddDays(InviteDays), CreatedAt = now });
@@ -267,8 +275,8 @@ public class UserService
 <p style=""font-size:13px;color:#5e6b78"">Or paste this address in your browser:<br><a href=""{link}"">{link}</a><br>The link works for {InviteDays} days.</p>
 <p>Thanks,<br>The {AppInfo.Name} Team<br><a href=""{AppInfo.PublicUrl}"">{AppInfo.PublicUrl}</a></p></div>";
         byte[]? logo = null; var lp = Path.Combine(AppContext.BaseDirectory, "Assets", "email-logo.jpg"); if (File.Exists(lp)) logo = await File.ReadAllBytesAsync(lp);
-        try { await mail.SendHtmlAsync(smtp, u.Email, $"Your {AppInfo.Name} account", text, html, logo); logger.LogInformation("Welcome mail sent to user {UserId} {Email}", u.UserId, u.Email); return true; }
-        catch (Exception ex) { logger.LogError(ex, "Welcome mail to {Email} could not be sent via {Host}:{Port} ({Type}: {Message})", u.Email, smtp.Host, smtp.Port, ex.GetType().Name, ex.Message); return false; }
+        try { await mail.SendHtmlAsync(smtp, u.Email, $"Your {AppInfo.Name} account", text, html, logo); logger.LogInformation("Welcome mail sent to user {UserId} {Email}", u.UserId, u.Email); return (true, null); }
+        catch (Exception ex) { var why = $"{ex.GetType().Name}: {ex.Message}"; logger.LogError(ex, "Welcome mail to {Email} could not be sent via {Host}:{Port} ({Reason})", u.Email, smtp.Host, smtp.Port, why); return (false, Trunc($"{smtp.Host}:{smtp.Port} {why}")); }
     }
 
     public async Task<UserDto> UpdateAsync(int id, UpdateUserRequest r, RequestContext ctx)

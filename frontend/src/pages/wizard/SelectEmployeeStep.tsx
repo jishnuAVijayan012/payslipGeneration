@@ -45,7 +45,7 @@ export default function SelectEmployeeStep() {
       {error && <Alert severity="error" role="alert">{error}</Alert>}
       {years.length === 0 && !error && !hideNoData && <Alert severity="info" onClose={() => setHideNoData(true)}>No data loaded yet. Go back and upload a workbook.</Alert>}
       <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'flex-start' }}>
-        {years.length > 1 && <TextField
+        {years.length > 0 && <TextField
           select label="Financial year" value={years.includes(year) ? year : ''} sx={{ maxWidth: 200 }}
           onChange={(e) => { setYear(e.target.value); setEmployee(null); setInput(''); }}
         >

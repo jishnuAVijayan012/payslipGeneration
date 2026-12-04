@@ -155,6 +155,7 @@ public static class LogActions
         PasswordChanged = "Password changed", PasswordReset = "Password reset", ProfileUpdated = "Profile updated", SignatureUploaded = "Signature uploaded",
         Upload = "Upload", Edited = "Edited", PinFailed = "PIN failed", Generated = "Generated", Unlocked = "Unlocked",
         UserCreated = "User created", UserChanged = "User changed", UserActivated = "User activated", UserDeactivated = "User deactivated", UserDeleted = "User deleted",
-        UserPasswordReset = "User password reset", PinChanged = "PIN changed", EmailSettingsChanged = "Email settings changed", SettingsChanged = "Settings changed";
-    public static readonly string[] All = { Login, LoginFailed, Logout, SessionExpired, PasswordChanged, PasswordReset, ProfileUpdated, SignatureUploaded, Upload, Edited, PinFailed, Generated, Unlocked, UserCreated, UserChanged, UserActivated, UserDeactivated, UserDeleted, UserPasswordReset, PinChanged, EmailSettingsChanged, SettingsChanged };
+        UserPasswordReset = "User password reset", PinChanged = "PIN changed", EmailSettingsChanged = "Email settings changed", SettingsChanged = "Settings changed",
+        WelcomeMailSent = "Welcome email sent", WelcomeMailFailed = "Welcome email failed";
+    public static readonly string[] All = { Login, LoginFailed, Logout, SessionExpired, PasswordChanged, PasswordReset, ProfileUpdated, SignatureUploaded, Upload, Edited, PinFailed, Generated, Unlocked, UserCreated, UserChanged, UserActivated, UserDeactivated, UserDeleted, UserPasswordReset, PinChanged, EmailSettingsChanged, SettingsChanged, WelcomeMailSent, WelcomeMailFailed };
 }

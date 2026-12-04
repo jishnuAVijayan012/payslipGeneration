@@ -87,9 +87,9 @@ export function GeneratorLine() {
   if (!user) return null;
   return (
     <Typography sx={{ color: tokens.muted, display: 'flex', gap: 1, flexWrap: 'wrap', alignItems: 'center' }}>
-      Generator profile:
+      {/* Generator profile:
       <Box component={RouterLink} to="/profile" title="Edit profile" sx={{ color: tokens.brand, fontWeight: 600, textDecoration: 'underline' }}>{user.fullName}</Box>
-      <span>· {roleLabel(user.role)}</span>
+      <span>· {roleLabel(user.role)}</span> */}
     </Typography>
   );
 }

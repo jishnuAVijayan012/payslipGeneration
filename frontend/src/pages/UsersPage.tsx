@@ -17,7 +17,9 @@ const EditOutlined = () => (
 const DeleteOutline = () => (
   <SvgIcon viewBox="0 0 24 24" sx={{ fontSize: 20, fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }}><path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3" /></SvgIcon>
 );
-
+const MailOutline = () => (
+  <SvgIcon viewBox="0 0 24 24" sx={{ fontSize: 20, fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></SvgIcon>
+);
 
 export default function UsersPage() {
   const { user: me } = useAuth();
@@ -40,6 +42,15 @@ export default function UsersPage() {
       const r = await api.setActive(u.id, !u.isActive);
       setList((l) => l.map((x) => (x.id === r.id ? r : x)));
     } catch (e) { setError(errorText(e)); }
+  };
+
+  const resend = async (u: User) => {
+    setBusy(true); setError(null); setOk(null);
+    try {
+      const r = await api.resendWelcome(u.id);
+      if (r.sent) setOk(`Welcome email sent to ${u.email}.`);
+      else setError(`The welcome email to ${u.email} was not sent: ${r.reason ?? 'unknown reason'}`);
+    } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
   };
 
   const remove = async () => {
@@ -88,6 +99,7 @@ export default function UsersPage() {
                 </TableCell>
                 <TableCell align="center" sx={{ whiteSpace: 'nowrap' }}>
                   <Tooltip title="Edit"><IconButton size="small" aria-label={`Edit ${u.fullName}`} onClick={() => navigate(`/users/${u.id}/edit`)} sx={{ color: '#64748b', '&:hover': { color: 'primary.main' } }}><EditOutlined /></IconButton></Tooltip>
+                  <Tooltip title="Resend welcome email"><span><IconButton size="small" aria-label={`Resend welcome email to ${u.fullName}`} onClick={() => void resend(u)} disabled={busy} sx={{ color: '#64748b', '&:hover': { color: 'primary.main' } }}><MailOutline /></IconButton></span></Tooltip>
                   <Tooltip title="Delete"><span><IconButton size="small" aria-label={`Delete ${u.fullName}`} onClick={() => setToDelete(u)} disabled={u.id === me?.id} sx={{ color: '#64748b', '&:hover': { color: 'primary.main' } }}><DeleteOutline /></IconButton></span></Tooltip>
                 </TableCell>
               </TableRow>

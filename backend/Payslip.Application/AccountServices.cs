@@ -246,6 +246,16 @@ public class UserService
         catch (Exception ex) { logger.LogError(ex, "Could not write the welcome mail result for user {UserId} to the activity log", userId); }
     }
 
+    /// <summary>Admin action: send the welcome email now and report the exact outcome (used to resend and to see why a mail did not go out).</summary>
+    public async Task<(bool Sent, string? Reason)> ResendWelcomeAsync(int id, RequestContext ctx)
+    {
+        var u = await db.Users.FirstOrDefaultAsync(x => x.UserId == id) ?? throw new AppException(404, "User not found.");
+        var (ok, reason) = await SendWelcomeAsync(u);
+        try { await log.WriteAsync(ctx, ok ? LogActions.WelcomeMailSent : LogActions.WelcomeMailFailed, details: ok ? u.Email : $"{u.Email}: {reason}"); }
+        catch (Exception ex) { logger.LogError(ex, "Could not write the welcome mail result for user {UserId} to the activity log", id); }
+        return (ok, reason);
+    }
+
     /// <summary>Welcome mail with a one-time link to the Create password page (no OTP needed). The template lives here; it is not editable in the app.</summary>
     async Task<(bool Ok, string? Reason)> SendWelcomeAsync(User u)
     {

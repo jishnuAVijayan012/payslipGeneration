@@ -1,7 +1,20 @@
 import { Navigate, createBrowserRouter, createMemoryRouter, type RouteObject } from 'react-router-dom';
 import { AdminRoute, ProtectedRoute, PublicOnlyRoute } from './auth/guards';
 
-const page = (load: () => Promise<{ default: React.ComponentType }>) => ({ lazy: async () => ({ Component: (await load()).default }) });
+/** After a new version is deployed the old page files no longer exist; a tab opened before that still asks for them.
+ *  When a page file cannot be loaded, reload once to pick up the new version (the guard stops a reload loop). */
+const page = (load: () => Promise<{ default: React.ComponentType }>) => ({
+  lazy: async () => {
+    try {
+      const m = await load();
+      sessionStorage.removeItem('payslip.reloaded');
+      return { Component: m.default };
+    } catch (e) {
+      if (!sessionStorage.getItem('payslip.reloaded')) { sessionStorage.setItem('payslip.reloaded', '1'); window.location.reload(); return new Promise<never>(() => {}); }
+      throw e;
+    }
+  },
+});
 
 export const routes: RouteObject[] = [
   {

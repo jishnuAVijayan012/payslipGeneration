@@ -237,7 +237,20 @@ secured.MapGet("/dashboard", async (HttpContext c, SalaryService s) => Results.O
 
 // ---------- users & settings (admin) ----------
 admin.MapGet("/users", async (UserService s) => Results.Ok(await s.ListAsync()));
-admin.MapPost("/users", async (CreateUserRequest r, UserService s, HttpContext c) => Results.Ok(await s.CreateAsync(r, Ctx(c))));
+admin.MapPost("/users", async (CreateUserRequest r, UserService s, HttpContext c) =>
+{
+    var dto = await s.CreateAsync(r, Ctx(c));
+    if (dto.WelcomeMailSent == null)   // queued: send in a new scope so the response does not wait for the mail server
+    {
+        var scopes = c.RequestServices.GetRequiredService<IServiceScopeFactory>(); var newId = dto.Id;
+        _ = Task.Run(async () =>
+        {
+            try { using var scope = scopes.CreateScope(); await scope.ServiceProvider.GetRequiredService<UserService>().SendWelcomeToAsync(newId); }
+            catch (Exception ex) { Log.Error(ex, "Background welcome mail for user {UserId} failed", newId); }
+        });
+    }
+    return Results.Ok(dto);
+});
 admin.MapPut("/users/{id:int}", async (int id, UpdateUserRequest r, UserService s, HttpContext c) => Results.Ok(await s.UpdateAsync(id, r, Ctx(c))));
 admin.MapPost("/users/{id:int}/active", async (int id, ActiveRequest r, UserService s, HttpContext c) => Results.Ok(await s.SetActiveAsync(id, r.Active, Ctx(c))));
 admin.MapDelete("/users/{id:int}", async (int id, UserService s, HttpContext c) => { await s.DeleteAsync(id, Ctx(c)); return Results.Ok(new { ok = true, deleted = id }); });

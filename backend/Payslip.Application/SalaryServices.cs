@@ -102,6 +102,7 @@ public class PayslipService
         if (months.Count != ids.Count) throw new AppException(404, "Month not found.");
         var emp = months[0].Employee!; var tried = string.Join(", ", months.Select(m => $"{FinancialYearCalc.Mon3(m.PeriodMonth)}{m.PeriodYear}"));
 
+        if (me.Role != Roles.Admin && string.IsNullOrEmpty(me.SignatureFile)) throw new AppException(400, "Upload your signature in your profile before generating payslips.", code: "signature_required");   // signature is mandatory for HR and Accountant
         // PIN: five wrong PINs by one user lock Generate for that user for 15 minutes
         if (me.PinLockedUntil > clock.UtcNow) throw new AppException(423, "Generate is locked for 15 minutes after too many wrong PINs.");
         if (!await settings.IsPinSetAsync()) throw new AppException(400, "No PIN has been set yet. Ask the administrator to set it in Settings.");

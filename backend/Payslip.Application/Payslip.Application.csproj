@@ -3,5 +3,6 @@
   <ItemGroup>
     <ProjectReference Include="..\Payslip.Domain\Payslip.Domain.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore" Version="9.0.*" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" Version="9.0.*" />
   </ItemGroup>
 </Project>

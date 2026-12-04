@@ -206,7 +206,14 @@ public class UserService
     public UserService(IDb db, IPasswordHasher h, IClock c, ActivityLogService l, SettingsService st, IEmailSender m, ISecretProtector s, ILogger<UserService> logger) { this.db = db; hasher = h; clock = c; log = l; settings = st; mail = m; secrets = s; this.logger = logger; }
     public const int InviteDays = 3;
 
-    public async Task<List<UserDto>> ListAsync() => (await db.Users.AsNoTracking().Where(u => u.Role != Roles.Admin).OrderBy(u => u.FullName).ToListAsync()).Select(UserDto.From).ToList();
+    /// <summary>The list also says, per user, whether a welcome email was sent after the account was created (taken from the activity log: "Welcome email sent" with the user's address, dated after the account's creation). The Users page shows Resend only when it was not.</summary>
+    public async Task<List<UserDto>> ListAsync()
+    {
+        var users = await db.Users.AsNoTracking().Where(u => u.Role != Roles.Admin).OrderBy(u => u.FullName).ToListAsync();
+        var sent = await db.ActivityLog.AsNoTracking().Where(l => l.Action == LogActions.WelcomeMailSent && l.Details != null).Select(l => new { l.Details, l.At }).ToListAsync();
+        var lastSent = sent.GroupBy(x => x.Details!.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.Max(x => x.At));
+        return users.Select(u => UserDto.From(u) with { WelcomeEmailSent = lastSent.TryGetValue(u.Email.ToLowerInvariant(), out var at) && at >= u.CreatedAt }).ToList();
+    }
 
     public async Task<UserDto> CreateAsync(CreateUserRequest r, RequestContext ctx)
     {

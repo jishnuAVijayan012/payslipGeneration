@@ -39,6 +39,7 @@ export default function DashboardPage() {
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(260px,1fr))', gap: 2.5 }}>
         {user.role === 'Admin' ? (
           <>
+            <Tile icon={<PIcon name="wiz" />} title="Payslip Wizard" hint="Upload salary data, pick an employee and generate payslips" to="/wizard/upload" />
             <Tile icon={<PIcon name="users" />} title="Users" hint="Add and manage HR and Accountant users" to="/users" />
             <Tile icon={<PIcon name="log" />} title="Activity Log" hint="See who did what and when" to="/activity-log" />
             <Tile icon={<PIcon name="set" />} title="Settings" hint="Company, payslip and security options" to="/settings" />

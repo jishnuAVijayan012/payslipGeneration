@@ -11,7 +11,7 @@ import { GeneratorLine, errorText } from '../../components/common';
 import PinDialog from '../../components/PinDialog';
 import { useAuth } from '../../auth/AuthContext';
 import { formatDateTime } from '../../lib/dates';
-import { canGenerate, computeTotals, draftLines, parseAmount, validateDraft } from '../../lib/salary';
+import { canGenerate, computeTotals, draftLines, parseAmount, pdfPassword, validateDraft } from '../../lib/salary';
 import { tokens } from '../../theme';
 import { useWizard } from './WizardContext';
 
@@ -24,7 +24,7 @@ function rupees(n: number): string {
   return '₹' + n.toLocaleString('en-IN', { minimumFractionDigits: Number.isInteger(n) ? 0 : 2, maximumFractionDigits: 2 });
 }
 
-function monthEditable(m: MonthCol) {
+function baseEditable(m: MonthCol) {
   return m.hasData && !m.isGenerated && m.id != null;
 }
 
@@ -33,6 +33,8 @@ export default function DetailsStep() {
   const id = Number(employeeId);
   const navigate = useNavigate();
   const { user } = useAuth();
+  /** A month cancelled by the administrator can be edited by an administrator only; HR and Accountant edit months that were never generated. */
+  const monthEditable = (m: MonthCol) => baseEditable(m) && (!m.isCancelled || user?.role === 'Admin');
   const { year, setYear, setEmployee } = useWizard();
 
   const [data, setData] = useState<MonthsResponse | null>(null);
@@ -149,7 +151,7 @@ export default function DetailsStep() {
     const ids = data.months.filter((m) => m.id != null && ticked.has(m.id)).map((m) => m.id as number);
     const name = await payslips.generate({ employeeId: id, salaryMonthIds: ids, pin });
     setPinOpen(false);
-    setToast(`Downloaded ${name}`);
+    setToast(`Downloaded ${name}. The PDF opens with the password ${pdfPassword(data.employee.name, data.employee.code)}.`);
     await load();
   };
 
@@ -158,10 +160,10 @@ export default function DetailsStep() {
     setUnlockBusy(true);
     setUnlockError(null);
     try {
-      await payslips.unlock(unlock.id, reason.trim());
+      await payslips.cancel(unlock.id, reason.trim());
       setUnlock(null);
       setReason('');
-      setToast('Month unlocked.');
+      setToast('Payslip cancelled. The month is open for generation again.');
       await load();
     } catch (e) {
       setUnlockError(errorText(e));
@@ -203,9 +205,9 @@ export default function DetailsStep() {
       const comp = data.components.find((c) => c.code === code)!;
       return (
         <TextField
-          value={text} error={bad}
+          value={text} error={bad} size="small" sx={{ width: 124, display: 'block', ml: 'auto' }}
           onChange={(e) => setDrafts((d) => ({ ...d, [m.id as number]: { ...d[m.id as number], [code]: e.target.value } }))}
-          slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': `${m.label} ${comp.label}`, style: { textAlign: 'right', padding: '6px 8px', width: 92 } } }}
+          slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': `${m.label} ${comp.label}`, style: { textAlign: 'right', padding: '6px 10px', width: '100%' } } }}
         />
       );
     }
@@ -301,12 +303,15 @@ export default function DetailsStep() {
                         {pill('Generated', true)}
                         <Box sx={{ color: tokens.muted, mt: 0.5 }}>{formatDateTime(m.generatedAt)}<br />{m.generatedBy}</Box>
                         {user?.role === 'Admin' && (
-                          <Box><Button size="small" onClick={() => { setUnlock(m); setReason(''); setUnlockError(null); }} aria-label={`Unlock ${m.label}`}>Unlock</Button></Box>
+                          <Box><Button size="small" onClick={() => { setUnlock(m); setReason(''); setUnlockError(null); }} aria-label={`Cancel payslip ${m.label}`}>Cancel payslip</Button></Box>
                         )}
                       </Box>
                     ) : m.hasData ? (
                       <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
-                        {pill('Not Generated', false)}
+                        <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.25 }}>
+                          {pill(m.isCancelled ? 'Cancelled' : 'Not Generated', false)}
+                          {m.isCancelled && <Box sx={{ color: tokens.muted }}>Administrator cancelled this payslip{user?.role === 'Admin' ? '' : '. Only an administrator can edit it'}</Box>}
+                        </Box>
                         {monthEditable(m) && (() => {
                           const isEd = m.id != null && editingIds.has(m.id);
                           return (
@@ -336,7 +341,7 @@ export default function DetailsStep() {
           <Button variant="outlined" onClick={() => navigate('/wizard/employees')}>Back</Button>
           <Button variant="contained" disabled={!generateEnabled} onClick={() => setPinOpen(true)} sx={{ px: 3 }}>Generate</Button>
         </Box>
-        <Typography variant="body2" sx={{ color: tokens.muted }}>Tick the months you want under their name at the top, then press Generate. The pencil in the Status row edits a month and turns into a save icon. Only uploaded months are shown.</Typography>
+        <Typography variant="body2" sx={{ color: tokens.muted }}>Tick the months you want under their name at the top, then press Generate. The pencil in the Status row edits a month and turns into a save icon. Only uploaded months are shown. Every payslip PDF opens with a password: the first 4 letters of the employee's name and the employee code, in capitals (shown after you generate).</Typography>
       </Card>
 
       <PinDialog
@@ -349,15 +354,15 @@ export default function DetailsStep() {
 
       <Dialog open={!!unlock} onClose={() => !unlockBusy && setUnlock(null)} aria-labelledby="unlock-title">
         <form onSubmit={(e) => { e.preventDefault(); void doUnlock(); }}>
-          <DialogTitle id="unlock-title">Unlock {unlock?.label}</DialogTitle>
+          <DialogTitle id="unlock-title">Cancel payslip {unlock?.label}</DialogTitle>
           <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-            <DialogContentText>Unlocking lets this month be edited and generated again. The reason is written to the activity log.</DialogContentText>
+            <DialogContentText>Cancelling reopens this month for generation. Only an administrator can edit a cancelled payslip. The activity log records that the administrator cancelled it, with the reason.</DialogContentText>
             {unlockError && <Alert severity="error" role="alert">{unlockError}</Alert>}
             <TextField label="Reason" value={reason} onChange={(e) => setReason(e.target.value)} multiline minRows={2} autoFocus required />
           </DialogContent>
           <DialogActions sx={{ px: 3, pb: 2 }}>
             <Button onClick={() => setUnlock(null)} disabled={unlockBusy}>Cancel</Button>
-            <Button type="submit" variant="contained" disabled={unlockBusy || !reason.trim()}>Unlock</Button>
+            <Button type="submit" variant="contained" disabled={unlockBusy || !reason.trim()}>Cancel payslip</Button>
           </DialogActions>
         </form>
       </Dialog>
@@ -375,7 +380,7 @@ export default function DetailsStep() {
         </DialogActions>
       </Dialog>
 
-      <Snackbar open={!!toast} autoHideDuration={5000} onClose={() => setToast(null)} message={toast ?? ''} />
+      <Snackbar open={!!toast} autoHideDuration={12000} onClose={() => setToast(null)} message={toast ?? ''} />
     </Box>
   );
 }

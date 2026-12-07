@@ -273,7 +273,8 @@ admin.MapPut("/settings/general", async (GeneralSettingsDto r, SettingsService s
 admin.MapGet("/settings/email", async (SettingsService s) => Results.Ok(await s.GetEmailAsync()));
 admin.MapPut("/settings/email", async (EmailSettingsRequest r, SettingsService s, HttpContext c) => { await s.SetEmailAsync(r, Ctx(c)); return Results.Ok(); });
 admin.MapPost("/settings/email/test", async (TestEmailRequest r, SettingsService s) => { await s.TestEmailAsync(r.To); return Results.Ok(new { message = "Test email sent." }); });
-admin.MapPost("/payslips/{id:int}/unlock", async (int id, UnlockRequest r, PayslipService s, HttpContext c) => { await s.UnlockAsync(id, r.Reason, Ctx(c)); return Results.Ok(); });
+admin.MapPost("/payslips/{id:int}/cancel", async (int id, UnlockRequest r, PayslipService s, HttpContext c) => { await s.CancelAsync(id, r.Reason, Ctx(c)); return Results.Ok(); });
+admin.MapPost("/payslips/{id:int}/unlock", async (int id, UnlockRequest r, PayslipService s, HttpContext c) => { await s.CancelAsync(id, r.Reason, Ctx(c)); return Results.Ok(); });   // old name, same action
 admin.MapGet("/activity-log", async (HttpContext c, ActivityLogService s) =>
 {
     var q = c.Request.Query; DateTime? D(string k) => DateTime.TryParseExact(q[k], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;

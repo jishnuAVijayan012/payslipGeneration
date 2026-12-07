@@ -64,6 +64,15 @@ export function validateDraft(
   return null;
 }
 
+/**
+ * Password that opens a generated payslip PDF: the first 4 letters of the employee's name plus the employee code, in capitals
+ * (same rule as the server, PayslipPassword.For). "Priya Nair" with EMP001 gives PRIYEMP001.
+ */
+export function pdfPassword(name: string, code: string): string {
+  const letters = Array.from(name).filter((ch) => /\p{L}/u.test(ch)).slice(0, 4).join('');
+  return (letters + code.trim()).toUpperCase().replace(/\s+/g, '');
+}
+
 /** VAL-06 */
 export function canGenerate(months: MonthCol[], ticked: ReadonlySet<number>, hasUnsavedEdits: boolean): boolean {
   if (hasUnsavedEdits) return false;

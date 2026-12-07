@@ -224,6 +224,14 @@ public class PdfSharpPayslipWriter : IPdfWriter
             catch { /* unreadable seal: leave the space empty */ }
         }
         Right("Authorized Signatory", reg, y + 62); Right(d.SignerName, bold, y + 76); Right(d.SignerDesignation, reg, y + 90);
+        // The PDF opens only with the employee's password (first 4 letters of the name + employee code, in capitals). Printing stays allowed.
+        if (!string.IsNullOrWhiteSpace(d.EmployeeCode))
+        {
+            var sec = doc.SecuritySettings;
+            sec.UserPassword = PayslipPassword.For(d.EmployeeName, d.EmployeeCode);
+            sec.OwnerPassword = Guid.NewGuid().ToString("N");          // nobody needs the owner password; it only stops permission changes
+            sec.PermitPrint = true; sec.PermitExtractContent = false; sec.PermitModifyDocument = false; sec.PermitAnnotations = false; sec.PermitAssembleDocument = false;
+        }
         using var outMs = new MemoryStream(); doc.Save(outMs); return outMs.ToArray();
     }
 }

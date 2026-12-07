@@ -98,8 +98,8 @@ export const employees = {
 
 export const payslips = {
   generate: (b: GenerateRequest) => download('/payslips/generate', { json: b }, 'payslip'),
-  unlock: (salaryMonthId: number, reason: string) =>
-    request<void>(`/payslips/${salaryMonthId}/unlock`, { json: { reason } }),
+  cancel: (salaryMonthId: number, reason: string) =>
+    request<void>(`/payslips/${salaryMonthId}/cancel`, { json: { reason } }),
 };
 
 export const activity = {

@@ -40,7 +40,7 @@ public record EmployeeItem(int Id, string Code, string Name, string Designation)
 public record EmployeeHeader(int Id, string Code, string Name, string Designation);
 public record Page<T>(List<T> Items, int Total, [property: System.Text.Json.Serialization.JsonPropertyName("page")] int PageNo, int PageSize);
 public record MonthCol(int Month, int Year, string Label, int? Id, bool HasData, long RowVersion, bool IsGenerated, DateTime? GeneratedAt, string? GeneratedBy, bool IsEdited,
-    Dictionary<string, decimal> Lines, decimal TotalEarnings, decimal TotalDeductions, decimal Net);
+    Dictionary<string, decimal> Lines, decimal TotalEarnings, decimal TotalDeductions, decimal Net, bool IsCancelled = false);
 public record MonthsResponse(EmployeeHeader Employee, string Year, List<ComponentDto> Components, List<MonthCol> Months);
 public record MonthEdit(int Id, long RowVersion, Dictionary<string, decimal>? Lines);
 public record SaveMonthsRequest(string? Year, List<MonthEdit>? Months);

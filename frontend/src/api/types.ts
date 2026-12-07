@@ -62,6 +62,8 @@ export interface MonthCol {
   hasData: boolean;
   rowVersion: number;
   isGenerated: boolean;
+  /** An administrator cancelled the generated payslip; only an administrator can edit it until it is generated again. */
+  isCancelled?: boolean;
   generatedAt: string | null;
   generatedBy: string | null;
   isEdited: boolean;

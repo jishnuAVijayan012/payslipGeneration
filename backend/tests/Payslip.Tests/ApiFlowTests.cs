@@ -104,14 +104,29 @@ public class ApiFlowTests : IClassFixture<Fixture>
         var grid2 = await a.Http.GetFromJsonAsync<JsonElement>($"/api/employees/{id}/months?year=2026-27");
         long rv2 = grid2.GetProperty("months").EnumerateArray().First(m => m.GetProperty("month").GetInt32() == 10).GetProperty("rowVersion").GetInt64();
         Assert.Equal(HttpStatusCode.BadRequest, (await a.Put($"/api/employees/{id}/months", new { year = "2026-27", months = new[] { new { id = mid, rowVersion = rv2, lines = new Dictionary<string, decimal> { ["HRA"] = 5m } } } })).StatusCode);
-        // unlock needs a reason, then editing works again
-        Assert.Equal(HttpStatusCode.BadRequest, (await a.Post($"/api/payslips/{mid}/unlock", new { reason = " " })).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await a.Post($"/api/payslips/{mid}/unlock", new { reason = "Wrong HRA" })).StatusCode);
+        // the PDF is password protected: first 4 letters of the name + employee code, in capitals (it cannot be opened without it)
+        Assert.Contains("/Encrypt", System.Text.Encoding.Latin1.GetString(pdf));
+        Assert.ThrowsAny<Exception>(() => { using var s0 = new MemoryStream(pdf); PdfSharp.Pdf.IO.PdfReader.Open(s0, "WRONG1", PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import); });
+        using (var s1 = new MemoryStream(pdf)) Assert.Equal(1, PdfSharp.Pdf.IO.PdfReader.Open(s1, "ANJUSR0195", PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import).PageCount);
+        // cancelling needs a reason; the month goes back to not generated and is marked cancelled
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.Post($"/api/payslips/{mid}/cancel", new { reason = " " })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await a.Post($"/api/payslips/{mid}/cancel", new { reason = "Wrong HRA" })).StatusCode);
+        var grid3 = await a.Http.GetFromJsonAsync<JsonElement>($"/api/employees/{id}/months?year=2026-27");
+        var oct3 = grid3.GetProperty("months").EnumerateArray().First(m => m.GetProperty("month").GetInt32() == 10);
+        Assert.False(oct3.GetProperty("isGenerated").GetBoolean()); Assert.True(oct3.GetProperty("isCancelled").GetBoolean());
+        // HR cannot edit the cancelled payslip; the administrator can
+        Assert.Equal(HttpStatusCode.OK, (await a.Post("/api/users", new { fullName = "Cancel HR", email = "cancelhr@x.com", role = "HR", designation = "HR Executive", password = "Temp#1234" })).StatusCode);
+        var hr = new Client(fx); Assert.Equal(HttpStatusCode.OK, (await hr.Login("cancelhr@x.com", "Temp#1234")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await hr.Post("/api/auth/change-password", new { current = "Temp#1234", @new = "Hr#56789a" })).StatusCode);
+        long rv3 = oct3.GetProperty("rowVersion").GetInt64();
+        Assert.Equal(HttpStatusCode.Forbidden, (await hr.Put($"/api/employees/{id}/months", new { year = "2026-27", months = new[] { new { id = mid, rowVersion = rv3, lines = new Dictionary<string, decimal> { ["HRA"] = 1500m } } } })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await a.Put($"/api/employees/{id}/months", new { year = "2026-27", months = new[] { new { id = mid, rowVersion = rv3, lines = new Dictionary<string, decimal> { ["HRA"] = 1500m } } } })).StatusCode);
         // activity log holds old/new values, PIN failure, generation and unlock
         var log = await a.Http.GetFromJsonAsync<JsonElement>("/api/activity-log?page=1"); var items = log.GetProperty("items").EnumerateArray().ToList();
         string[] actions = items.Select(i => i.GetProperty("action").GetString()!).ToArray();
-        foreach (var x in new[] { "Upload", "Edited", "PIN failed", "Generated", "Unlocked", "PIN changed" }) Assert.Contains(x, actions);
-        var edited = items.First(i => i.GetProperty("action").GetString() == "Edited"); Assert.Equal("0.00", edited.GetProperty("oldValue").GetString()); Assert.Equal("1000.00", edited.GetProperty("newValue").GetString());
+        foreach (var x in new[] { "Upload", "Edited", "PIN failed", "Generated", "Payslip cancelled", "PIN changed" }) Assert.Contains(x, actions);
+        Assert.Contains("Administrator cancelled this payslip", items.First(i => i.GetProperty("action").GetString() == "Payslip cancelled").GetProperty("details").GetString());
+        var edited = items.First(i => i.GetProperty("action").GetString() == "Edited" && i.GetProperty("newValue").GetString() == "1000.00"); Assert.Equal("0.00", edited.GetProperty("oldValue").GetString()); Assert.Equal("1000.00", edited.GetProperty("newValue").GetString());
         Assert.DoesNotContain("246810", JsonSerializer.Serialize(log));
     }
 
@@ -170,6 +185,14 @@ public class ApiFlowTests : IClassFixture<Fixture>
         Assert.Equal(HttpStatusCode.BadRequest, (await a.Upload("/api/profile/signature", "s.png", System.Text.Encoding.UTF8.GetBytes("<html>"))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await a.Http.GetAsync("/api/profile/signature")).StatusCode);
     }
+
+    [Theory]
+    [InlineData("Priya Nair", "EMP001", "PRIYEMP001")]
+    [InlineData("anju thomas", "sr0195", "ANJUSR0195")]
+    [InlineData("Dr. A. K. Menon", " SR 12 ", "DRAKSR12")]   // only letters of the name count; spaces in the code are dropped
+    [InlineData("Jo", "X1", "JOX1")]                         // a short name uses all its letters
+    public void PayslipPassword_IsFirstFourLettersPlusCode_InCapitals(string name, string code, string expected)
+        => Assert.Equal(expected, Payslip.Domain.PayslipPassword.For(name, code));
 
     [Fact]
     public async Task AdminEmployeeCode_CanBeEnteredOnceWhileEmpty()

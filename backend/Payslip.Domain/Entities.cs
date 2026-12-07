@@ -117,6 +117,8 @@ public class SalaryMonth
     public decimal NetSalary { get; set; }
     public bool IsEdited { get; set; }
     public bool IsGenerated { get; set; }
+    /// <summary>True after an Administrator cancelled a generated payslip; until it is generated again only an Administrator may edit the month.</summary>
+    public bool IsCancelled { get; set; }
     public DateTime? GeneratedAt { get; set; }
     public int? GeneratedByUserId { get; set; }
     public long RowVersion { get; set; } = 1;            // concurrency token, incremented on every change
@@ -156,6 +158,6 @@ public static class LogActions
         Upload = "Upload", Edited = "Edited", PinFailed = "PIN failed", Generated = "Generated", Unlocked = "Unlocked",
         UserCreated = "User created", UserChanged = "User changed", UserActivated = "User activated", UserDeactivated = "User deactivated", UserDeleted = "User deleted",
         UserPasswordReset = "User password reset", PinChanged = "PIN changed", EmailSettingsChanged = "Email settings changed", SettingsChanged = "Settings changed",
-        WelcomeMailSent = "Welcome email sent", WelcomeMailFailed = "Welcome email failed";
-    public static readonly string[] All = { Login, LoginFailed, Logout, SessionExpired, PasswordChanged, PasswordReset, ProfileUpdated, SignatureUploaded, Upload, Edited, PinFailed, Generated, Unlocked, UserCreated, UserChanged, UserActivated, UserDeactivated, UserDeleted, UserPasswordReset, PinChanged, EmailSettingsChanged, SettingsChanged, WelcomeMailSent, WelcomeMailFailed };
+        WelcomeMailSent = "Welcome email sent", WelcomeMailFailed = "Welcome email failed", Cancelled = "Payslip cancelled";
+    public static readonly string[] All = { Login, LoginFailed, Logout, SessionExpired, PasswordChanged, PasswordReset, ProfileUpdated, SignatureUploaded, Upload, Edited, PinFailed, Generated, Unlocked, UserCreated, UserChanged, UserActivated, UserDeactivated, UserDeleted, UserPasswordReset, PinChanged, EmailSettingsChanged, SettingsChanged, WelcomeMailSent, WelcomeMailFailed, Cancelled };
 }

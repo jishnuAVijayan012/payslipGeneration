@@ -674,6 +674,9 @@ namespace Payslip.Infrastructure.Persistence.Migrations
                     b.Property<int>("ImportBatchId")
                         .HasColumnType("int");
 
+                    b.Property<bool>("IsCancelled")
+                        .HasColumnType("tinyint(1)");
+
                     b.Property<bool>("IsEdited")
                         .HasColumnType("tinyint(1)");
 

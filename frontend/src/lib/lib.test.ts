@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Component, MonthCol } from '../api/types';
 import { formatMoney } from './money';
-import { canGenerate, computeTotals, isValidAmountText, parseAmount, validateDraft } from './salary';
+import { canGenerate, computeTotals, isValidAmountText, parseAmount, pdfPassword, validateDraft } from './salary';
 import { checkPassword, isValidPin } from './password';
 
 const comps: Component[] = [
@@ -60,6 +60,13 @@ describe('VAL-06 canGenerate', () => {
   it('enabled for a ticked month with data', () => expect(canGenerate(months, new Set([1]), false)).toBe(true));
   it('disabled if any ticked month is generated', () => expect(canGenerate(months, new Set([1, 2]), false)).toBe(false));
   it('disabled with unsaved edits', () => expect(canGenerate(months, new Set([1]), true)).toBe(false));
+});
+
+describe('pdfPassword (same rule as the server)', () => {
+  it('first 4 letters of the name + code, in capitals', () => expect(pdfPassword('Priya Nair', 'EMP001')).toBe('PRIYEMP001'));
+  it('lower case input', () => expect(pdfPassword('anju thomas', 'sr0195')).toBe('ANJUSR0195'));
+  it('only letters of the name count; spaces in the code are dropped', () => expect(pdfPassword('Dr. A. K. Menon', ' SR 12 ')).toBe('DRAKSR12'));
+  it('a short name uses all its letters', () => expect(pdfPassword('Jo', 'X1')).toBe('JOX1'));
 });
 
 describe('password and pin helpers', () => {

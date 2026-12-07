@@ -49,7 +49,7 @@ public record RawWorkbook(List<RawSheet> Sheets);
 
 public record PayslipData(string CompanyName, string CompanyAddress, string EmployeeName, string Designation, int Month, int Year,
     IReadOnlyDictionary<string, decimal> Amounts, decimal TotalEarnings, decimal TotalDeductions, decimal Net, string NetInWords,
-    string SignerName, string SignerDesignation, byte[]? Signature, byte[]? Seal = null);
+    string SignerName, string SignerDesignation, byte[]? Signature, byte[]? Seal = null, string EmployeeCode = "");
 
 public class PayslipOptions
 {

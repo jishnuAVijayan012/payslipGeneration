@@ -7,6 +7,20 @@ public record ComponentDef(string Code, string ExcelHeader, string DisplayName, 
     public bool IsEarning => Side == "Earning";
 }
 
+/// <summary>
+/// Password that opens a generated payslip PDF (decided in the call of 7 December 2026): the first 4 letters of the employee's name
+/// followed by the employee code, all in capitals, e.g. "Priya Nair" with code "EMP001" gives PRIYEMP001.
+/// Only letters count for the name (spaces, dots and digits are skipped); a shorter name uses all its letters.
+/// </summary>
+public static class PayslipPassword
+{
+    public static string For(string? employeeName, string? employeeCode)
+    {
+        var letters = new string((employeeName ?? "").Where(char.IsLetter).Take(4).ToArray());
+        return (letters + (employeeCode ?? "").Trim()).ToUpperInvariant().Replace(" ", "");
+    }
+}
+
 /// <summary>Reference data loaded by the first migration (spec section 6) and used by every layer.</summary>
 public static class Reference
 {

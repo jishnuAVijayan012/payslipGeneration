@@ -63,6 +63,13 @@ export const settings = {
   getEmail: () => request<EmailSettings>('/settings/email'),
   setEmail: (b: EmailSettingsRequest) => request<void>('/settings/email', { method: 'PUT', json: b }),
   testEmail: (to: string) => request<{ message: string }>('/settings/email/test', { json: { to } }),
+  uploadSeal: (file: File) => {
+    const form = new FormData();
+    form.append('file', file);
+    return request<void>('/settings/seal', { form });
+  },
+  removeSeal: () => request<void>('/settings/seal', { method: 'DELETE' }),
+  sealUrl: (bust: number) => `/api/settings/seal?t=${bust}`,
 };
 
 export async function importWorkbook(file: File): Promise<ImportResult | ImportFailure> {

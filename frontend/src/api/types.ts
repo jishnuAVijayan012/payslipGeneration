@@ -125,6 +125,7 @@ export interface GeneralSettings {
 export interface SettingsStatus {
   pinSet: boolean;
   pinChangedAt: string | null;
+  sealSet: boolean;
 }
 
 export interface EmailSettings {

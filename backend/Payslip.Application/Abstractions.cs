@@ -33,8 +33,11 @@ public interface IEmailSender
 public interface ISignatureStore
 {
     /// <summary>Validates by content (PNG/JPG, ≤1 MB, ≤1000×400), re-encodes and stores under a generated name. Returns the stored file name.</summary>
-    Task<string> SaveAsync(Stream image, string? previousFile, CancellationToken ct = default);
+    /// <param name="label">Used in the error texts: "signature" or "company seal".</param>
+    Task<string> SaveAsync(Stream image, string? previousFile, CancellationToken ct = default, string label = "signature", int maxWidth = 1000, int maxHeight = 400);
     Task<byte[]?> LoadAsync(string? file, CancellationToken ct = default);
+    /// <summary>Deletes a stored image (used when the company seal is removed). A missing file is ignored.</summary>
+    void Delete(string? file);
 }
 public interface IWorkbookReader { RawWorkbook Read(Stream xlsx); }
 public interface IPdfWriter { byte[] Build(PayslipData data); }
@@ -46,7 +49,7 @@ public record RawWorkbook(List<RawSheet> Sheets);
 
 public record PayslipData(string CompanyName, string CompanyAddress, string EmployeeName, string Designation, int Month, int Year,
     IReadOnlyDictionary<string, decimal> Amounts, decimal TotalEarnings, decimal TotalDeductions, decimal Net, string NetInWords,
-    string SignerName, string SignerDesignation, byte[]? Signature);
+    string SignerName, string SignerDesignation, byte[]? Signature, byte[]? Seal = null);
 
 public class PayslipOptions
 {

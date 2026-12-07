@@ -138,15 +138,17 @@ public class FileSignatureStore : ISignatureStore
 {
     readonly string dir;
     public FileSignatureStore(string directory) { dir = directory; Directory.CreateDirectory(dir); }
-    public async Task<string> SaveAsync(Stream image, string? previousFile, CancellationToken ct = default)
+    public void Delete(string? file) { if (!string.IsNullOrEmpty(file)) { try { File.Delete(Path.Combine(dir, Path.GetFileName(file))); } catch { } } }
+    public async Task<string> SaveAsync(Stream image, string? previousFile, CancellationToken ct = default, string label = "signature", int maxWidth = 1000, int maxHeight = 400)
     {
+        var bad = $"The {label} must be a PNG or JPG of at most 1 MB.";
         using var ms = new MemoryStream(); var buf = new byte[81920]; int n;
-        while ((n = await image.ReadAsync(buf, ct)) > 0) { ms.Write(buf, 0, n); if (ms.Length > 1_048_576) throw new AppException(400, "The signature must be a PNG or JPG of at most 1 MB."); }
+        while ((n = await image.ReadAsync(buf, ct)) > 0) { ms.Write(buf, 0, n); if (ms.Length > 1_048_576) throw new AppException(400, bad); }
         var b = ms.ToArray();
         bool png = b.Length > 8 && b[0] == 0x89 && b[1] == 0x50 && b[2] == 0x4E && b[3] == 0x47, jpg = b.Length > 3 && b[0] == 0xFF && b[1] == 0xD8 && b[2] == 0xFF;
-        if (!png && !jpg) throw new AppException(400, "The signature must be a PNG or JPG of at most 1 MB.");
-        using var bmp = SKBitmap.Decode(b) ?? throw new AppException(400, "The signature must be a PNG or JPG of at most 1 MB.");
-        if (bmp.Width > 1000 || bmp.Height > 400) throw new AppException(400, "The signature must be at most 1000 by 400 pixels.");
+        if (!png && !jpg) throw new AppException(400, bad);
+        using var bmp = SKBitmap.Decode(b) ?? throw new AppException(400, bad);
+        if (bmp.Width > maxWidth || bmp.Height > maxHeight) throw new AppException(400, $"The {label} must be at most {maxWidth} by {maxHeight} pixels.");
         using var img = SKImage.FromBitmap(bmp); using var data = img.Encode(SKEncodedImageFormat.Png, 90);
         var name = Guid.NewGuid().ToString("N") + ".png";
         await File.WriteAllBytesAsync(Path.Combine(dir, name), data.ToArray(), ct);
@@ -214,6 +216,12 @@ public class PdfSharpPayslipWriter : IPdfWriter
         {
             try { using var ms = new MemoryStream(d.Signature); using var sig = XImage.FromStream(ms); double sh = 44, sw = Math.Min(sh * sig.PixelWidth / sig.PixelHeight, 150); sh = sw * sig.PixelHeight / sig.PixelWidth; g.DrawImage(sig, L + W - sw, sy, sw, sh); }
             catch { /* unreadable signature: leave the space empty */ }
+        }
+        if (d.Seal is { Length: > 0 })
+        {
+            // company seal: to the left of the signature, same band, never wider than 70 pt or taller than 58 pt
+            try { using var ms = new MemoryStream(d.Seal); using var seal = XImage.FromStream(ms); double ratio = (double)seal.PixelWidth / seal.PixelHeight, shh = Math.Min(58, 70 / ratio), sww = shh * ratio; g.DrawImage(seal, L + W - 150 - 14 - sww, y + 4, sww, shh); }
+            catch { /* unreadable seal: leave the space empty */ }
         }
         Right("Authorized Signatory", reg, y + 62); Right(d.SignerName, bold, y + 76); Right(d.SignerDesignation, reg, y + 90);
         using var outMs = new MemoryStream(); doc.Save(outMs); return outMs.ToArray();

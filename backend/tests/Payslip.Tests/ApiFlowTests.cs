@@ -33,6 +33,7 @@ public class Client
     public async Task Csrf() { var r = await Http.GetFromJsonAsync<JsonElement>("/api/auth/csrf"); token = r.GetProperty("token").GetString()!; }
     HttpRequestMessage Req(HttpMethod m, string url, HttpContent? body) { var r = new HttpRequestMessage(m, url) { Content = body }; r.Headers.Add("X-XSRF-TOKEN", token); return r; }
     public Task<HttpResponseMessage> Post(string url, object? body = null) => Http.SendAsync(Req(HttpMethod.Post, url, JsonContent.Create(body ?? new { })));
+    public Task<HttpResponseMessage> Delete(string url) => Http.SendAsync(Req(HttpMethod.Delete, url, null));
     public Task<HttpResponseMessage> Put(string url, object body) => Http.SendAsync(Req(HttpMethod.Put, url, JsonContent.Create(body)));
     public Task<HttpResponseMessage> Upload(string url, string name, byte[] bytes) { var f = new MultipartFormDataContent(); f.Add(new ByteArrayContent(bytes), "file", name); return Http.SendAsync(Req(HttpMethod.Post, url, f)); }
     public async Task<HttpResponseMessage> Login(string e, string p) { await Csrf(); var r = await Post("/api/auth/login", new { email = e, password = p }); await Csrf(); return r; }
@@ -168,5 +169,26 @@ public class ApiFlowTests : IClassFixture<Fixture>
         var a = await AdminAfterChange();
         Assert.Equal(HttpStatusCode.BadRequest, (await a.Upload("/api/profile/signature", "s.png", System.Text.Encoding.UTF8.GetBytes("<html>"))).StatusCode);
         Assert.Equal(HttpStatusCode.NotFound, (await a.Http.GetAsync("/api/profile/signature")).StatusCode);
+    }
+
+    [Fact]
+    public async Task CompanySeal_AdminUploadsAndRemoves_NonImageRejected_SessionLimitIs60()
+    {
+        var a = await AdminAfterChange();
+        Assert.Equal(HttpStatusCode.NotFound, (await a.Http.GetAsync("/api/settings/seal")).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.Upload("/api/settings/seal", "seal.png", System.Text.Encoding.UTF8.GetBytes("<html>"))).StatusCode);
+
+        // a real 40x40 PNG
+        byte[] png;
+        using (var bmp = new SkiaSharp.SKBitmap(40, 40)) { bmp.Erase(SkiaSharp.SKColors.Red); using var img = SkiaSharp.SKImage.FromBitmap(bmp); png = img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray(); }
+        Assert.Equal(HttpStatusCode.OK, (await a.Upload("/api/settings/seal", "seal.png", png)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await a.Http.GetAsync("/api/settings/seal")).StatusCode);
+        Assert.Contains("\"sealSet\":true", await (await a.Http.GetAsync("/api/settings/status")).Content.ReadAsStringAsync());
+
+        Assert.Equal(HttpStatusCode.NoContent, (await a.Delete("/api/settings/seal")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await a.Http.GetAsync("/api/settings/seal")).StatusCode);
+
+        // the idle time is 15, 30 or 60 minutes only
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.Put("/api/settings/general", new { companyName = "X", payslipPrefix = "", pinLength = 6, sessionMinutes = 120, requirePinDownload = true, emailPayslip = false })).StatusCode);
     }
 }

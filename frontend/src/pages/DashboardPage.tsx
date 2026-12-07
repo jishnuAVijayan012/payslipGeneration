@@ -1,5 +1,4 @@
 import type { ReactElement } from 'react';
-import { roleLabel } from '../lib/role';
 import { useNavigate } from 'react-router-dom';
 import { Box, ButtonBase, Typography } from '@mui/material';
 import { PIcon } from '../components/icons';
@@ -33,14 +32,14 @@ export default function DashboardPage() {
   return (
     <>
       <PageHeader
-        title={`${roleLabel(user.role)} dashboard`}
+        title="Dashboard"
         subtitle={user.role === 'Admin' ? 'Manage payslips, people and system settings.' : 'Prepare and generate payslips.'}
       />
       <Box sx={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(260px,1fr))', gap: 2.5 }}>
         {user.role === 'Admin' ? (
           <>
             <Tile icon={<PIcon name="wiz" />} title="Payslip Wizard" hint="Upload salary data, pick an employee and generate payslips" to="/wizard/upload" />
-            <Tile icon={<PIcon name="users" />} title="Users" hint="Add and manage HR and Accountant users" to="/users" />
+            <Tile icon={<PIcon name="users" />} title="Users" hint="Add and manage users" to="/users" />
             <Tile icon={<PIcon name="log" />} title="Activity Log" hint="See who did what and when" to="/activity-log" />
             <Tile icon={<PIcon name="set" />} title="Settings" hint="Company, payslip and security options" to="/settings" />
           </>

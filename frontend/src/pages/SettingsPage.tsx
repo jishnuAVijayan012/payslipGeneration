@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Box, Button, Card, IconButton, InputAdornment, MenuItem, TextField, Typography } from '@mui/material';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
@@ -11,7 +11,78 @@ import { tokens } from '../theme';
 
 /** Decided at the review of 1 December 2026: the PIN is always 6 digits and is not configurable. */
 const PIN_DIGITS = 6;
-const SESSIONS = [15, 30, 60, 120];
+/** Review of 5 December 2026: the idle time is at most 60 minutes on the live system. */
+const SESSIONS = [15, 30, 60];
+const SEAL_MAX_BYTES = 1024 * 1024;
+const SEAL_MAX_PX = 1000;
+
+/** Browser-side check of the company seal image (the server checks it again). Returns an error text or null. */
+async function checkSealFile(file: File): Promise<string | null> {
+  if (!['image/png', 'image/jpeg'].includes(file.type)) return 'The company seal must be a PNG or JPG image.';
+  if (file.size > SEAL_MAX_BYTES) return 'The company seal must be at most 1 MB.';
+  try {
+    const bmp = await createImageBitmap(file);
+    const { width, height } = bmp;
+    bmp.close();
+    if (width > SEAL_MAX_PX || height > SEAL_MAX_PX) return `The company seal must be at most ${SEAL_MAX_PX} by ${SEAL_MAX_PX} pixels (this one is ${width} by ${height}).`;
+  } catch {
+    return 'This file is not a readable image.';
+  }
+  return null;
+}
+
+/** The company seal is common: one image, printed on every payslip next to the signature of whoever generates it. */
+function SealCard() {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [has, setHas] = useState(false);
+  const [bust, setBust] = useState(() => Date.now());
+  const [failed, setFailed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [ok, setOk] = useState<string | null>(null);
+
+  useEffect(() => { settings.status().then((s) => setHas(s.sealSet)).catch((e) => setError(errorText(e))); }, []);
+
+  const onFile = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null); setOk(null);
+    const problem = await checkSealFile(file);
+    if (problem) { setError(problem); if (fileRef.current) fileRef.current.value = ''; return; }
+    setBusy(true);
+    try {
+      await settings.uploadSeal(file);
+      setHas(true); setFailed(false); setBust(Date.now()); setOk('Company seal saved.');
+    } catch (e) { setError(errorText(e)); } finally { setBusy(false); if (fileRef.current) fileRef.current.value = ''; }
+  };
+
+  const remove = async () => {
+    setBusy(true); setError(null); setOk(null);
+    try { await settings.removeSeal(); setHas(false); setOk('Company seal removed.'); } catch (e) { setError(errorText(e)); } finally { setBusy(false); }
+  };
+
+  return (
+    <Card sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2 }}>
+      <Typography variant="h3">Company seal</Typography>
+      {error && <Alert severity="error" role="alert" onClose={() => setError(null)}>{error}</Alert>}
+      {ok && <Alert severity="success" onClose={() => setOk(null)}>{ok}</Alert>}
+      <Box sx={{ border: `1px dashed ${tokens.line}`, borderRadius: 2, p: 2, minHeight: 100, display: 'grid', placeItems: 'center', maxWidth: 320 }}>
+        {has && !failed ? (
+          <img src={settings.sealUrl(bust)} alt="Current company seal" style={{ maxWidth: '100%', maxHeight: 160 }} onError={() => setFailed(true)} />
+        ) : (
+          <Typography sx={{ color: tokens.muted }}>No company seal uploaded</Typography>
+        )}
+      </Box>
+      <Box sx={{ display: 'flex', gap: 1.5, flexWrap: 'wrap' }}>
+        <input ref={fileRef} id="seal-file" type="file" accept="image/png,image/jpeg" hidden onChange={(e) => void onFile(e.target.files?.[0])} />
+        <Button variant="outlined" disabled={busy} onClick={() => fileRef.current?.click()}>{busy ? 'Working…' : has ? 'Replace seal' : 'Upload seal'}</Button>
+        {has && <Button color="error" disabled={busy} onClick={() => void remove()}>Remove seal</Button>}
+      </Box>
+      <Typography variant="body2" sx={{ color: tokens.muted }}>
+        PNG or JPG, at most 1 MB and {SEAL_MAX_PX} by {SEAL_MAX_PX} pixels. One seal for the whole company: it is printed on every payslip next to the signature of the person who generates it. Each user still uploads their own signature in Profile.
+      </Typography>
+    </Card>
+  );
+}
 
 /** One card as in the prototype: company options, then the Payslip PIN; a single Save settings button. */
 function GeneralCard() {
@@ -170,7 +241,7 @@ function EmailCard() {
           label="Password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="new-password"
           helperText={hasPassword ? 'A password is stored and is not shown. Leave empty to keep it.' : 'No password stored yet.'}
         />
-        <TextField label="Sender address" type="email" value={sender} onChange={(e) => setSender(e.target.value)} required error={sender.length > 0 && !isValidEmail(sender)} />
+        <TextField label="Sender email" type="email" value={sender} onChange={(e) => setSender(e.target.value)} required error={sender.length > 0 && !isValidEmail(sender)} />
         <Box sx={{ gridColumn: '1 / -1' }}><Button type="submit" variant="contained" disabled={busy || !valid}>Save email settings</Button></Box>
       </Box>
       <Box component="form" onSubmit={(e) => { e.preventDefault(); void test(); }} sx={{ display: 'flex', gap: 2, alignItems: 'flex-end', flexWrap: 'wrap' }}>
@@ -187,6 +258,7 @@ export default function SettingsPage() {
     <>
       <PageHeader title="Settings" subtitle="Company and payslip options." />
       <GeneralCard />
+      <SealCard />
       <EmailCard />
     </>
   );

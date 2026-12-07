@@ -117,6 +117,7 @@ public class PayslipService
         foreach (var m in months) if (m.IsGenerated) throw new AppException(400, $"Payslip for {FinancialYearCalc.MonthName(m.PeriodMonth)} {m.PeriodYear} is already generated.");
         var comps = await db.SalaryComponents.AsNoTracking().ToDictionaryAsync(c => c.ComponentId, c => c.Code);
         var signature = await sigs.LoadAsync(me.SignatureFile);
+        var seal = await settings.LoadSealAsync();
         var company = (await settings.GetGeneralAsync()).CompanyName;
         var files = new List<(string Name, byte[] Bytes)>();
         foreach (var m in months)    // all PDFs first: if any fails none is marked
@@ -126,7 +127,7 @@ public class PayslipService
                 var amounts = m.Lines.ToDictionary(l => comps[l.ComponentId], l => l.Amount); var (te, td, net) = SalaryCalculator.Totals(amounts);
                 if (net < 0) throw new InvalidOperationException("negative net");
                 files.Add(($"SeerooPaySlip-{Compact(m.FullNameSnapshot)}-{FinancialYearCalc.Mon3(m.PeriodMonth)}-{m.PeriodYear}.pdf",
-                    pdf.Build(new PayslipData(company, opt.CompanyAddress, m.FullNameSnapshot, m.DesignationSnapshot, m.PeriodMonth, m.PeriodYear, amounts, te, td, net, AmountInWords.Convert(net), me.FullName, me.Designation, signature))));
+                    pdf.Build(new PayslipData(company, opt.CompanyAddress, m.FullNameSnapshot, m.DesignationSnapshot, m.PeriodMonth, m.PeriodYear, amounts, te, td, net, AmountInWords.Convert(net), me.FullName, me.Designation, signature, seal))));
             }
             catch (Exception) { throw new AppException(500, $"The payslip for {FinancialYearCalc.MonthName(m.PeriodMonth)} {m.PeriodYear} could not be created. Nothing was generated."); }
         }

@@ -1,5 +1,4 @@
 import { useRef, useState } from 'react';
-import { roleLabel } from '../lib/role';
 import { Alert, Avatar, Box, Button, Card, Chip, Typography, TextField } from '@mui/material';
 import { initials } from '../components/AppShell';
 import { auth, profile } from '../api';
@@ -107,13 +106,13 @@ export default function ProfilePage() {
 
   return (
     <>
-      <PageHeader title={`${roleLabel(user.role)} profile`} subtitle={editing ? 'Editing. Save when done.' : 'Your details. Press Edit profile to change them.'} />
+      <PageHeader title="Profile" subtitle={editing ? 'Editing. Save when done.' : 'Your details. Press Edit profile to change them.'} />
       <Card component="form" onSubmit={(e) => { e.preventDefault(); void saveDetails(); }} noValidate sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2.5 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
           <Avatar sx={{ width: 72, height: 72, bgcolor: tokens.brand, fontSize: 26, fontWeight: 700 }}>{initials(user.fullName)}</Avatar>
           <Box>
             <Typography variant="h2">{user.fullName}</Typography>
-            <Chip size="small" label={roleLabel(user.role)} sx={{ bgcolor: tokens.okSoft, color: tokens.ok, borderRadius: 99 }} />
+            <Chip size="small" label={user.designation} sx={{ bgcolor: tokens.okSoft, color: tokens.ok, borderRadius: 99 }} />
           </Box>
         </Box>
         {detError && <Alert severity="error" role="alert">{detError}</Alert>}
@@ -124,7 +123,7 @@ export default function ProfilePage() {
           <TextField label="Email" value={user.email} slotProps={{ input: { readOnly: true } }} />
           <TextField label="Designation" value={editing ? d.designation : user.designation} onChange={(e) => setD({ ...d, designation: e.target.value })} slotProps={{ input: { readOnly: !editing } }} />
         </Box>
-        <Typography variant="body2" sx={{ color: tokens.muted }}>Employee code, email and role are set by the administrator and are read-only.</Typography>
+        <Typography variant="body2" sx={{ color: tokens.muted }}>Employee code and email are set by the administrator and are read-only.</Typography>
         <Box sx={{ display: 'flex', gap: 1.5, justifyContent: 'flex-end' }}>
           {!editing && <Button variant="contained" onClick={startEdit}>Edit profile</Button>}
           {editing && <Button variant="outlined" onClick={() => setEditing(false)} disabled={detBusy}>Cancel</Button>}

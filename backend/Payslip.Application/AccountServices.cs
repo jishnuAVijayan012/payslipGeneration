@@ -49,8 +49,26 @@ public class ActivityLogService
 
 public class SettingsService
 {
-    readonly IDb db; readonly IPasswordHasher hasher; readonly ISecretProtector secrets; readonly IEmailSender mail; readonly ActivityLogService log; readonly IClock clock;
-    public SettingsService(IDb db, IPasswordHasher h, ISecretProtector s, IEmailSender m, ActivityLogService l, IClock c) { this.db = db; hasher = h; secrets = s; mail = m; log = l; clock = c; }
+    readonly IDb db; readonly IPasswordHasher hasher; readonly ISecretProtector secrets; readonly IEmailSender mail; readonly ActivityLogService log; readonly IClock clock; readonly ISignatureStore images;
+    public SettingsService(IDb db, IPasswordHasher h, ISecretProtector s, IEmailSender m, ActivityLogService l, IClock c, ISignatureStore images) { this.db = db; hasher = h; secrets = s; mail = m; log = l; clock = c; this.images = images; }
+
+    /// <summary>The one company seal printed on every payslip (decided 5 December 2026). Stored like the signatures, file name kept in the settings.</summary>
+    public async Task<bool> HasSealAsync() => !string.IsNullOrEmpty(await Get("Company.Seal"));
+    public async Task<byte[]?> LoadSealAsync() => await images.LoadAsync(await Get("Company.Seal"));
+    public async Task SaveSealAsync(Stream image, RequestContext ctx)
+    {
+        var name = await images.SaveAsync(image, await Get("Company.Seal"), label: "company seal", maxWidth: 1000, maxHeight: 1000);
+        await Set("Company.Seal", name);
+        log.Add(ctx, LogActions.SettingsChanged, details: "Company seal uploaded");
+        await db.SaveChangesAsync();
+    }
+    public async Task RemoveSealAsync(RequestContext ctx)
+    {
+        var old = await Get("Company.Seal"); if (string.IsNullOrEmpty(old)) return;
+        await Set("Company.Seal", ""); images.Delete(old);
+        log.Add(ctx, LogActions.SettingsChanged, details: "Company seal removed");
+        await db.SaveChangesAsync();
+    }
 
     async Task<string?> Get(string key) => (await db.AppSettings.AsNoTracking().FirstOrDefaultAsync(s => s.Key == key))?.Value;
     async Task Set(string key, string value)
@@ -73,14 +91,14 @@ public class SettingsService
     {
         int I(string? v, int d, params int[] ok) => int.TryParse(v, out var n) && ok.Contains(n) ? n : d;
         return new(await Get("Company.Name") ?? "SEEROO IT SOLUTIONS Pvt. Ltd.", await Get("Payslip.Prefix") ?? "",
-            PayslipRules.PinLength, I(await Get("Session.Minutes"), 30, 15, 30, 60, 120),
+            PayslipRules.PinLength, I(await Get("Session.Minutes"), 30, 15, 30, 60),
             await Get("Pin.RequireDownload") != "false", await Get("Payslip.EmailToEmployee") == "true");
     }
     public async Task SetGeneralAsync(GeneralSettingsDto r, RequestContext ctx)
     {
         if (string.IsNullOrWhiteSpace(r.CompanyName) || r.CompanyName.Length > 120) throw new AppException(400, "Enter the company name (up to 120 characters).");
         if ((r.PayslipPrefix ?? "").Length > 20) throw new AppException(400, "The payslip number prefix has at most 20 characters.");
-        if (r.SessionMinutes is not (15 or 30 or 60 or 120)) throw new AppException(400, "Session timeout must be 15, 30, 60 or 120 minutes.");
+        if (r.SessionMinutes is not (15 or 30 or 60)) throw new AppException(400, "Session timeout must be 15, 30 or 60 minutes.");
         await Set("Company.Name", r.CompanyName.Trim()); await Set("Payslip.Prefix", (r.PayslipPrefix ?? "").Trim());
         await Set("Pin.RequireDownload", r.RequirePinDownload ? "true" : "false"); await Set("Payslip.EmailToEmployee", r.EmailPayslip ? "true" : "false");
         await Set("Session.Minutes", r.SessionMinutes.ToString());
@@ -105,7 +123,7 @@ public class SettingsService
 
     public async Task SetEmailAsync(EmailSettingsRequest r, RequestContext ctx)
     {
-        if (string.IsNullOrWhiteSpace(r.Host) || r.Port is < 1 or > 65535 || string.IsNullOrWhiteSpace(r.Sender)) throw new AppException(400, "Enter the SMTP server, a valid port and the sender address.");
+        if (string.IsNullOrWhiteSpace(r.Host) || r.Port is < 1 or > 65535 || string.IsNullOrWhiteSpace(r.Sender)) throw new AppException(400, "Enter the SMTP server, a valid port and the sender email.");
         await Set("Smtp.Host", r.Host.Trim()); await Set("Smtp.Port", r.Port.ToString()); await Set("Smtp.Secure", "true");   // always on, whatever the request says
         await Set("Smtp.User", r.User?.Trim() ?? ""); await Set("Smtp.Sender", r.Sender.Trim());
         if (!string.IsNullOrEmpty(r.Password)) await Set("Smtp.Password", secrets.Encrypt(r.Password));   // encrypted; omitted = keep
@@ -415,6 +433,13 @@ public class ProfileService
         if (string.IsNullOrWhiteSpace(r.FullName) || string.IsNullOrWhiteSpace(r.Designation)) throw new AppException(400, "Name and designation are required.");
         u.FullName = r.FullName.Trim(); u.Designation = r.Designation.Trim();
         u.Mobile = string.IsNullOrWhiteSpace(r.Mobile) ? null : r.Mobile.Trim(); u.Department = string.IsNullOrWhiteSpace(r.Department) ? null : r.Department.Trim(); u.City = string.IsNullOrWhiteSpace(r.City) ? null : r.City.Trim();
+        // Only the signed-in Administrator may fill in their own Employee code, and only while it is empty (5 December 2026). Otherwise the code stays as the administrator set it.
+        var code = string.IsNullOrWhiteSpace(r.EmployeeCode) ? null : r.EmployeeCode.Trim();
+        if (code != null && string.IsNullOrWhiteSpace(u.EmployeeCode) && u.Role == Roles.Admin)
+        {
+            if (await db.Users.AnyAsync(x => x.UserId != id && x.EmployeeCode == code)) throw new AppException(400, "This employee code is already used by another user.");
+            u.EmployeeCode = code;
+        }
         u.UpdatedAt = clock.UtcNow;
         log.Add(ctx, LogActions.ProfileUpdated); await db.SaveChangesAsync(); return UserDto.From(u);
     }

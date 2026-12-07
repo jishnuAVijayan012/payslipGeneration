@@ -39,6 +39,8 @@ export interface ProfileUpdate {
   mobile: string;
   department: string;
   city: string;
+  /** Only read by the server for an Administrator whose code is still empty. */
+  employeeCode?: string;
 }
 
 export interface Message {
@@ -125,6 +127,7 @@ export interface GeneralSettings {
 export interface SettingsStatus {
   pinSet: boolean;
   pinChangedAt: string | null;
+  sealSet: boolean;
 }
 
 export interface EmailSettings {

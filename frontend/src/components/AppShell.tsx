@@ -96,7 +96,7 @@ function SidebarContent({ onNavigate }: { onNavigate?: () => void }) {
           <Avatar sx={{ width: 50, height: 50, bgcolor: tokens.brand, fontWeight: 700, fontSize: 18 }}>{initials(user.fullName)}</Avatar>
           <Box sx={{ minWidth: 0 }}>
             <Typography noWrap sx={{ fontWeight: 700, fontSize: 17 }}>{user.fullName}</Typography>
-            <Typography sx={{ fontSize: 14, color: tokens.muted }}>{roleLabel(user.role)}</Typography>
+            <Typography sx={{ fontSize: 14, color: tokens.muted }}>{user.designation || roleLabel(user.role)}</Typography>
           </Box>
         </Box>
         <Link

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useBlocker, useNavigate, useParams } from 'react-router-dom';
 import {
   Alert, Box, Button, Card, Checkbox, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Snackbar,
-  Table, TableBody, TableCell, TableHead, TableRow, TextField, Typography,
+  Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
 import { PIcon } from '../../components/icons';
 import { ApiError, employees as api, payslips, years as yearsApi } from '../../api';
@@ -260,35 +260,26 @@ export default function DetailsStep() {
           <span>Employee Name: <b>{data.employee.name}</b></span>
           <span>Designation: <b>{data.employee.designation}</b></span>
         </Box>
-        <Box sx={{ overflowX: 'auto' }}>
-          <Table aria-label="Salary details by month" sx={{ minWidth: 900, '& .MuiTableCell-root': { py: '12px' } }}>
+        {/* Review of 5 December 2026: the month header and the Component column stay in view while scrolling (down and across);
+            the tick to generate a month is in the header, the edit pencil is in the Status row at the bottom. */}
+        <TableContainer sx={{ maxHeight: 'calc(100vh - 260px)', minHeight: 320 }}>
+          <Table stickyHeader aria-label="Salary details by month" sx={{ minWidth: 900, '& .MuiTableCell-root': { py: '12px' } }}>
             <TableHead>
               <TableRow>
-                <TableCell sx={labelCell}>Component</TableCell>
-                {shown.map((m) => {
-                  const isEd = m.id != null && editingIds.has(m.id);
-                  return (
-                    <TableCell key={m.month} scope="col" sx={numCell}>
-                      <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
-                        {m.label}
-                        {monthEditable(m) && (
-                          <Box
-                            component="button" type="button" disabled={saving}
-                            aria-label={isEd ? `Save ${m.label}` : `Edit ${m.label}`}
-                            onClick={() => (isEd ? void save(m) : startEdit(m))}
-                            sx={{
-                              width: 30, height: 30, display: 'grid', placeItems: 'center', p: 0, cursor: 'pointer', borderRadius: '6px',
-                              border: `1px solid ${tokens.line}`, bgcolor: '#fff', color: tokens.brand, '&:hover': { bgcolor: tokens.brandSoft },
-                              '& svg': { fontSize: 16 },
-                            }}
-                          >
-                            <PIcon name={isEd ? 'save' : 'pen'} />
-                          </Box>
-                        )}
-                      </Box>
-                    </TableCell>
-                  );
-                })}
+                <TableCell sx={{ ...labelCell, top: 0, zIndex: 4 }}>Component</TableCell>
+                {shown.map((m) => (
+                  <TableCell key={m.month} scope="col" sx={{ ...numCell, top: 0, zIndex: 3 }}>
+                    <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
+                      {m.label}
+                      {!m.isGenerated && m.hasData && (
+                        <Checkbox
+                          size="small" checked={m.id != null && ticked.has(m.id)} onChange={() => toggle(m)} disabled={editing}
+                          slotProps={{ input: { 'aria-label': `Generate ${m.label}` } }}
+                        />
+                      )}
+                    </Box>
+                  </TableCell>
+                ))}
               </TableRow>
             </TableHead>
             <TableBody>
@@ -314,12 +305,25 @@ export default function DetailsStep() {
                         )}
                       </Box>
                     ) : m.hasData ? (
-                      <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 0.5 }}>
-                        {pill('Pending', false)}
-                        <Checkbox
-                          size="small" checked={m.id != null && ticked.has(m.id)} onChange={() => toggle(m)} disabled={editing}
-                          slotProps={{ input: { 'aria-label': `Generate ${m.label}` } }}
-                        />
+                      <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                        {pill('Not Generated', false)}
+                        {monthEditable(m) && (() => {
+                          const isEd = m.id != null && editingIds.has(m.id);
+                          return (
+                            <Box
+                              component="button" type="button" disabled={saving}
+                              aria-label={isEd ? `Save ${m.label}` : `Edit ${m.label}`}
+                              onClick={() => (isEd ? void save(m) : startEdit(m))}
+                              sx={{
+                                width: 30, height: 30, display: 'grid', placeItems: 'center', p: 0, cursor: 'pointer', borderRadius: '6px',
+                                border: `1px solid ${tokens.line}`, bgcolor: '#fff', color: tokens.brand, '&:hover': { bgcolor: tokens.brandSoft },
+                                '& svg': { fontSize: 16 },
+                              }}
+                            >
+                              <PIcon name={isEd ? 'save' : 'pen'} />
+                            </Box>
+                          );
+                        })()}
                       </Box>
                     ) : '\u2013'}
                   </TableCell>
@@ -327,12 +331,12 @@ export default function DetailsStep() {
               </TableRow>
             </TableBody>
           </Table>
-        </Box>
+        </TableContainer>
         <Box sx={{ display: 'flex', justifyContent: 'space-between', gap: 1.5 }}>
           <Button variant="outlined" onClick={() => navigate('/wizard/employees')}>Back</Button>
           <Button variant="contained" disabled={!generateEnabled} onClick={() => setPinOpen(true)} sx={{ px: 3 }}>Generate</Button>
         </Box>
-        <Typography variant="body2" sx={{ color: tokens.muted }}>The pencil edits a month and turns into a save icon. Tick the pending months you want, then press Generate. Only uploaded months are shown.</Typography>
+        <Typography variant="body2" sx={{ color: tokens.muted }}>Tick the months you want under their name at the top, then press Generate. The pencil in the Status row edits a month and turns into a save icon. Only uploaded months are shown.</Typography>
       </Card>
 
       <PinDialog

@@ -257,7 +257,15 @@ admin.MapDelete("/users/{id:int}", async (int id, UserService s, HttpContext c) 
 admin.MapPost("/users/{id:int}/welcome-email", async (int id, UserService s, HttpContext c) => { var (sent, reason) = await s.ResendWelcomeAsync(id, Ctx(c)); return Results.Ok(new { sent, reason }); });
 admin.MapPost("/users/{id:int}/reset-password", async (int id, UserService s, HttpContext c) => Results.Ok(new { password = await s.ResetPasswordAsync(id, Ctx(c)) }));
 secured.MapGet("/settings/pin-length", async (SettingsService s) => Results.Ok(new { pinLength = (await s.GetGeneralAsync()).PinLength }));
-admin.MapGet("/settings/status", async (SettingsService s) => { var (set, at) = await s.PinStatusAsync(); return Results.Ok(new { pinSet = set, pinChangedAt = at }); });
+admin.MapGet("/settings/status", async (SettingsService s) => { var (set, at) = await s.PinStatusAsync(); return Results.Ok(new { pinSet = set, pinChangedAt = at, sealSet = await s.HasSealAsync() }); });
+// company seal (one for the whole company, printed on every payslip)
+admin.MapPost("/settings/seal", async (HttpContext c, SettingsService s) =>
+{
+    var form = await c.Request.ReadFormAsync(); var f = form.Files["file"] ?? throw new AppException(400, "Choose a company seal image.");
+    await using var st = f.OpenReadStream(); await s.SaveSealAsync(st, Ctx(c)); return Results.Ok();
+});
+admin.MapGet("/settings/seal", async (SettingsService s, HttpContext c) => { c.Response.Headers.CacheControl = "no-store"; var b = await s.LoadSealAsync(); return b == null ? Results.NotFound() : Results.File(b, "image/png"); });
+admin.MapDelete("/settings/seal", async (SettingsService s, HttpContext c) => { await s.RemoveSealAsync(Ctx(c)); return Results.NoContent(); });
 admin.MapGet("/settings/pin", async (SettingsService s, HttpContext c) => { c.Response.Headers.CacheControl = "no-store"; return Results.Ok(new { pin = await s.RevealPinAsync() }); });
 admin.MapPut("/settings/pin", async (PinRequest r, SettingsService s, HttpContext c) => { await s.SetPinAsync(r, Ctx(c)); return Results.Ok(); });
 admin.MapGet("/settings/general", async (SettingsService s) => Results.Ok(await s.GetGeneralAsync()));

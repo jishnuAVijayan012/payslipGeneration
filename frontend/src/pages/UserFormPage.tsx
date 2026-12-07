@@ -5,6 +5,7 @@ import { users as api } from '../api';
 import type { Role, User } from '../api/types';
 import { PageHeader, errorText } from '../components/common';
 import { isValidEmail } from '../lib/password';
+import { ROLES_ENABLED } from '../lib/role';
 
 const ROLES: Role[] = ['HR', 'Accountant'];
 
@@ -55,14 +56,16 @@ export default function UserFormPage() {
       
       <Card component="form" onSubmit={(e) => { e.preventDefault(); void submit(); }} noValidate sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 3 }}>
         {error && <Alert severity="error" role="alert">{error}</Alert>}
-        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,1fr)', lg: 'repeat(5,1fr)' }, gap: '18px 20px', alignItems: 'start' }}>
+        <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,1fr)', lg: `repeat(${ROLES_ENABLED ? 5 : 4},1fr)` }, gap: '18px 20px', alignItems: 'start' }}>
           <TextField label="Full name" value={f.fullName} onChange={set('fullName')} required autoFocus />
           <TextField label="Employee code" value={f.employeeCode} onChange={set('employeeCode')} />
           <TextField label="Work email" type="email" value={f.email} onChange={set('email')} disabled={!isNew} error={emailBad} helperText={emailBad ? 'Enter a valid email address.' : ' '} required />
           <TextField label="Designation" value={f.designation} onChange={set('designation')} required />
-          <TextField select label="Role" value={f.role} onChange={set('role')}>
-            {ROLES.map((r) => <MenuItem key={r} value={r}>{r}</MenuItem>)}
-          </TextField>
+          {ROLES_ENABLED && (
+            <TextField select label="Role" value={f.role} onChange={set('role')}>
+              {ROLES.map((r) => <MenuItem key={r} value={r}>{r}</MenuItem>)}
+            </TextField>
+          )}
         </Box>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 1.5 }}>
           <Typography>Status</Typography>

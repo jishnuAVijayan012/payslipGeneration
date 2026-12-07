@@ -10,6 +10,7 @@ import { users as api } from '../api';
 import type { User } from '../api/types';
 import { PageHeader, StatusPill, errorText } from '../components/common';
 import { useAuth } from '../auth/AuthContext';
+import { ROLES_ENABLED } from '../lib/role';
 
 const EditOutlined = () => (
   <SvgIcon viewBox="0 0 24 24" sx={{ fontSize: 20, fill: 'none', stroke: 'currentColor', strokeWidth: 1.8, strokeLinecap: 'round', strokeLinejoin: 'round' }}><path d="M4 20h4L19 9l-4-4L4 16z" /><path d="m13 7 4 4" /></SvgIcon>
@@ -67,7 +68,7 @@ export default function UsersPage() {
     <>
       <PageHeader
         title="Users"
-        subtitle="HR and Accountant accounts."
+        subtitle="People who can sign in to Payslip Wizard."
         actions={<Button variant="contained" size="large" onClick={() => navigate('/users/new')} sx={{ px: 3, py: 1.4 }}>+&nbsp; Add new user</Button>}
       />
       {error && <Alert severity="error" role="alert" onClose={() => setError(null)}>{error}</Alert>}
@@ -76,7 +77,7 @@ export default function UsersPage() {
         <Table aria-label="Users">
           <TableHead>
             <TableRow>
-              <TableCell>Name</TableCell><TableCell>Code</TableCell><TableCell>Role</TableCell><TableCell>Email</TableCell>
+              <TableCell>Name</TableCell><TableCell>Code</TableCell>{ROLES_ENABLED && <TableCell>Role</TableCell>}<TableCell>Designation</TableCell><TableCell>Email</TableCell>
               <TableCell>Status</TableCell><TableCell>Active</TableCell><TableCell align="center">Actions</TableCell>
             </TableRow>
           </TableHead>
@@ -88,7 +89,8 @@ export default function UsersPage() {
                     sx={{ fontWeight: 700, color: 'inherit', fontSize: 'inherit', textAlign: 'left' }}>{u.fullName}</Link>
                 </TableCell>
                 <TableCell>{u.employeeCode ?? ''}</TableCell>
-                <TableCell>{u.role === 'Admin' ? 'Administrator' : u.role}</TableCell>
+                {ROLES_ENABLED && <TableCell>{u.role === 'Admin' ? 'Administrator' : u.role}</TableCell>}
+                <TableCell>{u.designation}</TableCell>
                 <TableCell>{u.email}</TableCell>
                 <TableCell><StatusPill active={u.isActive} /></TableCell>
                 <TableCell>
@@ -104,7 +106,7 @@ export default function UsersPage() {
                 </TableCell>
               </TableRow>
             ))}
-            {list.length === 0 && <TableRow><TableCell colSpan={7}>No users yet. Press Add new user.</TableCell></TableRow>}
+            {list.length === 0 && <TableRow><TableCell colSpan={ROLES_ENABLED ? 8 : 7}>No users yet. Press Add new user.</TableCell></TableRow>}
           </TableBody>
         </Table>
       </Card>

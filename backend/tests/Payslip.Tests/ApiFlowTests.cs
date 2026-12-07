@@ -172,6 +172,17 @@ public class ApiFlowTests : IClassFixture<Fixture>
     }
 
     [Fact]
+    public async Task AdminEmployeeCode_CanBeEnteredOnceWhileEmpty()
+    {
+        var a = await AdminAfterChange();
+        object Body(string code) => new { fullName = "Administrator", designation = "Administrator", mobile = "", department = "", city = "", employeeCode = code };
+        var first = await (await a.Put("/api/profile", Body("ADM-001"))).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("ADM-001", first.GetProperty("employeeCode").GetString());
+        var second = await (await a.Put("/api/profile", Body("OTHER-9"))).Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("ADM-001", second.GetProperty("employeeCode").GetString());   // once set it is read-only
+    }
+
+    [Fact]
     public async Task CompanySeal_AdminUploadsAndRemoves_NonImageRejected_SessionLimitIs60()
     {
         var a = await AdminAfterChange();

@@ -433,6 +433,13 @@ public class ProfileService
         if (string.IsNullOrWhiteSpace(r.FullName) || string.IsNullOrWhiteSpace(r.Designation)) throw new AppException(400, "Name and designation are required.");
         u.FullName = r.FullName.Trim(); u.Designation = r.Designation.Trim();
         u.Mobile = string.IsNullOrWhiteSpace(r.Mobile) ? null : r.Mobile.Trim(); u.Department = string.IsNullOrWhiteSpace(r.Department) ? null : r.Department.Trim(); u.City = string.IsNullOrWhiteSpace(r.City) ? null : r.City.Trim();
+        // Only the signed-in Administrator may fill in their own Employee code, and only while it is empty (5 December 2026). Otherwise the code stays as the administrator set it.
+        var code = string.IsNullOrWhiteSpace(r.EmployeeCode) ? null : r.EmployeeCode.Trim();
+        if (code != null && string.IsNullOrWhiteSpace(u.EmployeeCode) && u.Role == Roles.Admin)
+        {
+            if (await db.Users.AnyAsync(x => x.UserId != id && x.EmployeeCode == code)) throw new AppException(400, "This employee code is already used by another user.");
+            u.EmployeeCode = code;
+        }
         u.UpdatedAt = clock.UtcNow;
         log.Add(ctx, LogActions.ProfileUpdated); await db.SaveChangesAsync(); return UserDto.From(u);
     }

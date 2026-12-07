@@ -22,7 +22,7 @@ public record CreateUserRequest(string? FullName, string? Email, string? Role, s
 public record UpdateUserRequest(string? FullName, string? Role, string? Designation,
     string? EmployeeCode = null, string? Mobile = null, string? DateOfBirth = null, string? City = null, string? Department = null, string? DateOfJoining = null,
     string? Username = null, string[]? Permissions = null);
-public record UpdateProfileRequest(string? FullName, string? Designation, string? Mobile, string? Department, string? City);
+public record UpdateProfileRequest(string? FullName, string? Designation, string? Mobile, string? Department, string? City, string? EmployeeCode = null);
 public record ActiveRequest(bool Active);
 public record PinRequest(string? Pin, string? Confirm);
 public record GeneralSettingsDto(string CompanyName, string PayslipPrefix, int PinLength, int SessionMinutes, bool RequirePinDownload = true, bool EmailPayslip = false);

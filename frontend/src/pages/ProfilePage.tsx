@@ -43,21 +43,24 @@ export default function ProfilePage() {
   const [pwBusy, setPwBusy] = useState(false);
 
   const [editing, setEditing] = useState(false);
-  const [d, setD] = useState({ fullName: '', designation: '' });
+  const [d, setD] = useState({ fullName: '', designation: '', employeeCode: '' });
   const [detError, setDetError] = useState<string | null>(null);
   const [detOk, setDetOk] = useState<string | null>(null);
   const [detBusy, setDetBusy] = useState(false);
 
   if (!user) return null;
 
+  /** The Administrator may fill in their own Employee code while it is empty; after that it is read-only for everybody. */
+  const canSetCode = user.role === 'Admin' && !user.employeeCode;
+
   const startEdit = () => {
-    setD({ fullName: user.fullName, designation: user.designation });
+    setD({ fullName: user.fullName, designation: user.designation, employeeCode: '' });
     setDetError(null); setDetOk(null); setEditing(true);
   };
   const saveDetails = async () => {
     setDetBusy(true); setDetError(null); setDetOk(null);
     try {
-      setUser(await profile.update({ ...d, fullName: d.fullName.trim(), designation: d.designation.trim(), mobile: user.mobile ?? '', department: user.department ?? '', city: user.city ?? '' }));
+      setUser(await profile.update({ ...d, employeeCode: canSetCode ? d.employeeCode.trim() : undefined, fullName: d.fullName.trim(), designation: d.designation.trim(), mobile: user.mobile ?? '', department: user.department ?? '', city: user.city ?? '' }));
       setEditing(false); setDetOk('Profile saved.');
     } catch (e) { setDetError(errorText(e)); } finally { setDetBusy(false); }
   };
@@ -119,11 +122,16 @@ export default function ProfilePage() {
         {detOk && <Alert severity="success">{detOk}</Alert>}
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,1fr)', lg: 'repeat(4,1fr)' }, gap: '18px 20px' }}>
           <TextField label="Full name" value={editing ? d.fullName : user.fullName} onChange={(e) => setD({ ...d, fullName: e.target.value })} slotProps={{ input: { readOnly: !editing } }} />
-          <TextField label="Employee code" value={user.employeeCode ?? ''} slotProps={{ input: { readOnly: true } }} />
+          <TextField
+            label="Employee code" value={editing && canSetCode ? d.employeeCode : (user.employeeCode ?? '')}
+            onChange={(e) => setD({ ...d, employeeCode: e.target.value })}
+            slotProps={{ input: { readOnly: !(editing && canSetCode) } }}
+            helperText={canSetCode ? (editing ? 'Not set yet. Enter it once; it cannot be changed afterwards.' : 'Not set yet. Press Edit profile to enter it.') : undefined}
+          />
           <TextField label="Email" value={user.email} slotProps={{ input: { readOnly: true } }} />
           <TextField label="Designation" value={editing ? d.designation : user.designation} onChange={(e) => setD({ ...d, designation: e.target.value })} slotProps={{ input: { readOnly: !editing } }} />
         </Box>
-        <Typography variant="body2" sx={{ color: tokens.muted }}>Employee code and email are set by the administrator and are read-only.</Typography>
+        <Typography variant="body2" sx={{ color: tokens.muted }}>Employee code and email are set by the administrator and are read-only. The administrator can enter their own Employee code once, if it is empty.</Typography>
         <Box sx={{ display: 'flex', gap: 1.5, justifyContent: 'flex-end' }}>
           {!editing && <Button variant="contained" onClick={startEdit}>Edit profile</Button>}
           {editing && <Button variant="outlined" onClick={() => setEditing(false)} disabled={detBusy}>Cancel</Button>}

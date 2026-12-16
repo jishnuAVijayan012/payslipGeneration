@@ -207,7 +207,20 @@ public class PdfSharpPayslipWriter : IPdfWriter
             Row4(a, av, b2, bv, false);
         }
         Row4("Total Earnings", Amt(d.TotalEarnings), "Total Deductions", Amt(d.TotalDeductions), true);
-        Cell(L, cw[0], "Net Salary (₹)", true, false, 24); Cell(L + cw[0], W - cw[0], $"{Amt(d.Net)} – {d.NetInWords}", true, false, 24); y += 24;
+        {   // net salary in words can be long: wrap it inside the cell and grow the row
+            var netText = $"{Amt(d.Net)} – {d.NetInWords}"; double nw = W - cw[0] - 10; var netLines = new List<string>(); var cur = "";
+            foreach (var word in netText.Split(' '))
+            {
+                var trial = cur.Length == 0 ? word : cur + " " + word;
+                if (cur.Length > 0 && g.MeasureString(trial, bold).Width > nw) { netLines.Add(cur); cur = word; } else cur = trial;
+            }
+            if (cur.Length > 0) netLines.Add(cur);
+            double nh = Math.Max(24, netLines.Count * 13 + 11);
+            Cell(L, cw[0], "Net Salary (₹)", true, false, nh);
+            g.DrawRectangle(pen, L + cw[0], y, W - cw[0], nh);
+            for (int k = 0; k < netLines.Count; k++) g.DrawString(netLines[k], bold, XBrushes.Black, L + cw[0] + 5, y + 5 + 13 * k + 9.4);
+            y += nh;
+        }
         Cell(L, W, "Salary Account Online Transfer", false, false); y += rh + 40;
         g.DrawString("Signature of the Employee", reg, XBrushes.Black, L, y);
         void Right(string s, XFont f, double yy) { var w = g.MeasureString(s, f).Width; g.DrawString(s, f, XBrushes.Black, L + W - w, yy); }

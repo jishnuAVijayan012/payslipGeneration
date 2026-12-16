@@ -228,7 +228,7 @@ export default function DetailsStep() {
     return { totalEarnings: m.totalEarnings, totalDeductions: m.totalDeductions, net: m.net };
   };
 
-  const numCell = { textAlign: 'right' as const };
+  const numCell = { textAlign: 'right' as const, minWidth: 190 };
   const labelCell = { ...stickyCell, fontWeight: 400 };
 
   const groupRows = (label: string, comps: typeof earnings, totalLabel: string, totalKey: 'totalEarnings' | 'totalDeductions') => (
@@ -251,7 +251,7 @@ export default function DetailsStep() {
   );
 
   const pill = (text: string, ok: boolean) => (
-    <Typography component="span" sx={{ bgcolor: ok ? tokens.okSoft : tokens.warnSoft, color: ok ? tokens.ok : tokens.warn, borderRadius: 99, px: 1.5, py: 0.25, fontWeight: 600, fontSize: 13 }}>{text}</Typography>
+    <Typography component="span" sx={{ bgcolor: ok ? tokens.okSoft : tokens.warnSoft, color: ok ? tokens.ok : tokens.warn, borderRadius: 99, px: 1.5, py: 0.25, fontWeight: 600, fontSize: 13, whiteSpace: 'nowrap' }}>{text}</Typography>
   );
 
   return (
@@ -321,7 +321,7 @@ export default function DetailsStep() {
                         </Box>
                         <Box sx={{ color: tokens.muted, mt: 0.5 }}>{formatDateTime(m.generatedAt)}<br />{m.generatedBy}</Box>
                         {user?.role === 'Admin' && (
-                          <Box><Button size="small" onClick={() => { setUnlock(m); setReason(''); setUnlockError(null); }} aria-label={`Cancel payslip ${m.label}`}>Cancel payslip</Button></Box>
+                          <Box><Button size="small" sx={{ whiteSpace: 'nowrap' }} onClick={() => { setUnlock(m); setReason(''); setUnlockError(null); }} aria-label={`Cancel payslip ${m.label}`}>Cancel payslip</Button></Box>
                         )}
                       </Box>
                     ) : m.hasData ? (

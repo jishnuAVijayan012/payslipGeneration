@@ -105,16 +105,7 @@ public class PayslipService
         var emp = months[0].Employee!; var tried = string.Join(", ", months.Select(m => $"{FinancialYearCalc.Mon3(m.PeriodMonth)}{m.PeriodYear}"));
 
         if (me.Role != Roles.Admin && string.IsNullOrEmpty(me.SignatureFile)) throw new AppException(400, "Upload your signature in your profile before generating payslips.", code: "signature_required");   // signature is mandatory for HR and Accountant
-        // PIN: five wrong PINs by one user lock Generate for that user for 15 minutes
-        if (me.PinLockedUntil > clock.UtcNow) throw new AppException(423, "Generate is locked for 15 minutes after too many wrong PINs.");
-        if (!await settings.IsPinSetAsync()) throw new AppException(400, "No PIN has been set yet. Ask the administrator to set it in Settings.");
-        if (!await settings.VerifyPinAsync(r.Pin))
-        {
-            me.PinFailedCount++; var locked = me.PinFailedCount >= 5; if (locked) { me.PinLockedUntil = clock.UtcNow.AddMinutes(15); me.PinFailedCount = 0; }
-            log.Add(ctx, LogActions.PinFailed, emp.EmployeeCode, emp.FullName, tried, details: locked ? "Generate locked for 15 minutes" : null); await db.SaveChangesAsync();
-            throw new AppException(403, "PIN is incorrect.");   // the lock applies from the next try (VAL-07)
-        }
-        me.PinFailedCount = 0; me.PinLockedUntil = null;
+        await CheckPinAsync(me, emp, tried, r.Pin, ctx);
 
         foreach (var m in months) if (m.IsGenerated) throw new AppException(400, $"Payslip for {FinancialYearCalc.MonthName(m.PeriodMonth)} {m.PeriodYear} is already generated.");
         var comps = await db.SalaryComponents.AsNoTracking().ToDictionaryAsync(c => c.ComponentId, c => c.Code);
@@ -136,6 +127,61 @@ public class PayslipService
         var now = clock.UtcNow;
         foreach (var m in months) { m.IsGenerated = true; m.IsCancelled = false; m.GeneratedAt = now; m.GeneratedByUserId = me.UserId; m.RowVersion++; }
         log.Add(ctx, LogActions.Generated, emp.EmployeeCode, emp.FullName, tried, details: $"{string.Join(", ", files.Select(f => f.Name))}; signature of {me.FullName}");
+        await db.SaveChangesAsync();
+
+        if (files.Count == 1) return new(files[0].Bytes, "application/pdf", files[0].Name);
+        using var ms = new MemoryStream();
+        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true)) foreach (var f in files) { var en = zip.CreateEntry(f.Name); await using var s = en.Open(); await s.WriteAsync(f.Bytes); }
+        int y1 = months.Min(m => m.PeriodYear), y2 = months.Max(m => m.PeriodYear);
+        return new(ms.ToArray(), "application/zip", $"SeerooPaySlip-{Compact(months[0].FullNameSnapshot)}-{(y1 == y2 ? y1.ToString() : $"{y1}-{y2}")}.zip");
+    }
+
+    /// <summary>PIN: five wrong PINs by one user lock Generate and Download for that user for 15 minutes.</summary>
+    async Task CheckPinAsync(User me, Employee emp, string tried, string? pin, RequestContext ctx)
+    {
+        if (me.PinLockedUntil > clock.UtcNow) throw new AppException(423, "Generate is locked for 15 minutes after too many wrong PINs.");
+        if (!await settings.IsPinSetAsync()) throw new AppException(400, "No PIN has been set yet. Ask the administrator to set it in Settings.");
+        if (!await settings.VerifyPinAsync(pin))
+        {
+            me.PinFailedCount++; var locked = me.PinFailedCount >= 5; if (locked) { me.PinLockedUntil = clock.UtcNow.AddMinutes(15); me.PinFailedCount = 0; }
+            log.Add(ctx, LogActions.PinFailed, emp.EmployeeCode, emp.FullName, tried, details: locked ? "Generate locked for 15 minutes" : null); await db.SaveChangesAsync();
+            throw new AppException(403, "PIN is incorrect.");   // the lock applies from the next try (VAL-07)
+        }
+        me.PinFailedCount = 0; me.PinLockedUntil = null;
+    }
+
+    /// <summary>Downloads the PDF of months that are already generated again, after the PIN. It is rebuilt from the saved figures and carries the signature of the user who generated it.</summary>
+    public async Task<FileResult> DownloadAsync(GenerateRequest r, RequestContext ctx)
+    {
+        var ids = (r.SalaryMonthIds ?? new()).Distinct().ToList();
+        if (ids.Count == 0) throw new AppException(400, "Pick at least one month.");
+        var me = await db.Users.FirstAsync(u => u.UserId == ctx.UserId);
+        var months = await db.SalaryMonths.Include(m => m.Lines).Include(m => m.Employee).Where(m => ids.Contains(m.SalaryMonthId) && m.EmployeeId == r.EmployeeId).OrderBy(m => m.PeriodYear * 12 + m.PeriodMonth).ToListAsync();
+        if (months.Count != ids.Count) throw new AppException(404, "Month not found.");
+        var emp = months[0].Employee!; var tried = string.Join(", ", months.Select(m => $"{FinancialYearCalc.Mon3(m.PeriodMonth)}{m.PeriodYear}"));
+        await CheckPinAsync(me, emp, tried, r.Pin, ctx);
+
+        foreach (var m in months) if (!m.IsGenerated) throw new AppException(400, $"Payslip for {FinancialYearCalc.MonthName(m.PeriodMonth)} {m.PeriodYear} is not generated yet.");
+        var comps = await db.SalaryComponents.AsNoTracking().ToDictionaryAsync(c => c.ComponentId, c => c.Code);
+        var seal = await settings.LoadSealAsync();
+        var company = (await settings.GetGeneralAsync()).CompanyName;
+        var signers = new Dictionary<int, User?>();
+        var files = new List<(string Name, byte[] Bytes)>();
+        foreach (var m in months)
+        {
+            try
+            {
+                var uid = m.GeneratedByUserId ?? me.UserId;
+                if (!signers.TryGetValue(uid, out var by)) signers[uid] = by = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.UserId == uid);
+                by ??= me;
+                var signature = await sigs.LoadAsync(by.SignatureFile);
+                var amounts = m.Lines.ToDictionary(l => comps[l.ComponentId], l => l.Amount); var (te, td, net) = SalaryCalculator.Totals(amounts);
+                files.Add(($"SeerooPaySlip-{Compact(m.FullNameSnapshot)}-{FinancialYearCalc.Mon3(m.PeriodMonth)}-{m.PeriodYear}.pdf",
+                    pdf.Build(new PayslipData(company, opt.CompanyAddress, m.FullNameSnapshot, m.DesignationSnapshot, m.PeriodMonth, m.PeriodYear, amounts, te, td, net, AmountInWords.Convert(net), by.FullName, by.Designation, signature, seal, emp.EmployeeCode))));
+            }
+            catch (Exception) { throw new AppException(500, $"The payslip for {FinancialYearCalc.MonthName(m.PeriodMonth)} {m.PeriodYear} could not be created."); }
+        }
+        log.Add(ctx, LogActions.Downloaded, emp.EmployeeCode, emp.FullName, tried, details: string.Join(", ", files.Select(f => f.Name)));
         await db.SaveChangesAsync();
 
         if (files.Count == 1) return new(files[0].Bytes, "application/pdf", files[0].Name);

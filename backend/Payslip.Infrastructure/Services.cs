@@ -182,7 +182,8 @@ public class PdfSharpPayslipWriter : IPdfWriter
         using var g = XGraphics.FromPdfPage(page);
         XFont reg = new("NotoSans", 9.5), bold = new("NotoSans", 9.5, XFontStyleEx.Bold), big = new("NotoSans", 13, XFontStyleEx.Bold), small = new("NotoSans", 9), title = new("NotoSans", 10.5, XFontStyleEx.Bold);
         double L = 56, W = page.Width.Point - 112, y = 40, cx = page.Width.Point / 2;
-        using (var logo = XImage.FromFile(Path.Combine(AppContext.BaseDirectory, "Assets", "logo.png"))) { double lw = 140; g.DrawImage(logo, L, y, lw, lw * logo.PixelHeight / logo.PixelWidth); y += lw * logo.PixelHeight / logo.PixelWidth + 12; }
+        // logo: centred above the company name, 144 pt wide, as in SeerooPaySlip-EmployeeName-MONTH-YEAR.docx
+        using (var logo = XImage.FromFile(Path.Combine(AppContext.BaseDirectory, "Assets", "logo.png"))) { double lw = 144; g.DrawImage(logo, cx - lw / 2, y, lw, lw * logo.PixelHeight / logo.PixelWidth); y += lw * logo.PixelHeight / logo.PixelWidth + 12; }
         void Center(string s, XFont f) { var w = g.MeasureString(s, f).Width; g.DrawString(s, f, XBrushes.Black, cx - w / 2, y + 10); }
         Center(d.CompanyName, big); y += 17; Center(d.CompanyAddress, small); y += 24;
         Center($"Salary Statement for the Month of {FinancialYearCalc.MonthName(d.Month)} {d.Year}", title); y += 24;
@@ -194,7 +195,7 @@ public class PdfSharpPayslipWriter : IPdfWriter
             yy = yy < 0 ? y : yy; g.DrawRectangle(pen, x, yy, w, h); if (s.Length == 0) return; var f = b ? bold : reg; var tw = g.MeasureString(s, f).Width;
             g.DrawString(s, f, XBrushes.Black, right ? x + w - 5 - tw : x + 5, yy + h / 2 + 3.4);
         }
-        string Amt(decimal v) => v.ToString("0.00", System.Globalization.CultureInfo.InvariantCulture);
+        string Amt(decimal v) => v.ToString("#,##0.00", System.Globalization.CultureInfo.InvariantCulture);   // 50,000.00 as in the sample
         void Row4(string a, string av, string b2, string bv, bool bd) { Cell(L, cw[0], a, bd, false); Cell(L + cw[0], cw[1], av, bd, true); Cell(L + cw[0] + cw[1], cw[2], b2, bd, false); Cell(L + cw[0] + cw[1] + cw[2], cw[3], bv, bd, true); y += rh; }
         Row4("Earnings", "Amount", "Deductions", "Amount", true);
         var earn = Reference.Earnings.ToList(); var ded = Reference.Deductions.ToList();
@@ -211,16 +212,28 @@ public class PdfSharpPayslipWriter : IPdfWriter
         g.DrawString("Signature of the Employee", reg, XBrushes.Black, L, y);
         void Right(string s, XFont f, double yy) { var w = g.MeasureString(s, f).Width; g.DrawString(s, f, XBrushes.Black, L + W - w, yy); }
         Right("For Seeroo IT Solutions", reg, y);
-        double sy = y + 6;
+        // signature block: the band between "For Seeroo IT Solutions" and "Authorized Signatory" (y+6 .. y+58). The signature is flush right;
+        // the seal sits directly to its left (10 pt gap), both centred in the band.
+        double bandTop = y + 6, bandH = 52, sigLeft = L + W;
         if (d.Signature is { Length: > 0 })
         {
-            try { using var ms = new MemoryStream(d.Signature); using var sig = XImage.FromStream(ms); double sh = 44, sw = Math.Min(sh * sig.PixelWidth / sig.PixelHeight, 150); sh = sw * sig.PixelHeight / sig.PixelWidth; g.DrawImage(sig, L + W - sw, sy, sw, sh); }
+            try
+            {
+                using var ms = new MemoryStream(d.Signature); using var sig = XImage.FromStream(ms);
+                double sh = 44, sw = Math.Min(sh * sig.PixelWidth / sig.PixelHeight, 150); sh = sw * sig.PixelHeight / sig.PixelWidth;
+                g.DrawImage(sig, L + W - sw, bandTop + (bandH - sh) / 2, sw, sh); sigLeft = L + W - sw;
+            }
             catch { /* unreadable signature: leave the space empty */ }
         }
         if (d.Seal is { Length: > 0 })
         {
-            // company seal: to the left of the signature, same band, never wider than 70 pt or taller than 58 pt
-            try { using var ms = new MemoryStream(d.Seal); using var seal = XImage.FromStream(ms); double ratio = (double)seal.PixelWidth / seal.PixelHeight, shh = Math.Min(58, 70 / ratio), sww = shh * ratio; g.DrawImage(seal, L + W - 150 - 14 - sww, y + 4, sww, shh); }
+            // company seal: left of the signature, never wider than 80 pt or taller than 52 pt
+            try
+            {
+                using var ms = new MemoryStream(d.Seal); using var seal = XImage.FromStream(ms);
+                double ratio = (double)seal.PixelWidth / seal.PixelHeight, shh = Math.Min(bandH, 80 / ratio), sww = shh * ratio;
+                g.DrawImage(seal, sigLeft - 10 - sww, bandTop + (bandH - shh) / 2, sww, shh);
+            }
             catch { /* unreadable seal: leave the space empty */ }
         }
         Right("Authorized Signatory", reg, y + 62); Right(d.SignerName, bold, y + 76); Right(d.SignerDesignation, reg, y + 90);

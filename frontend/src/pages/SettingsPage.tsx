@@ -136,7 +136,8 @@ function GeneralCard() {
       {ok && <Alert severity="success" onClose={() => setOk(null)}>{ok}</Alert>}
       <Box sx={four}>
         <TextField label="Company name" value={g.companyName} onChange={(e) => setG({ ...g, companyName: e.target.value })} />
-        <TextField label="Payslip number prefix" value={g.payslipPrefix} placeholder="PS-2026-" onChange={(e) => setG({ ...g, payslipPrefix: e.target.value })} />
+        {/* Payslip number prefix: hidden because payslips have no number yet (it was stored but never printed). Restore together with payslip numbering.
+        <TextField label="Payslip number prefix" value={g.payslipPrefix} placeholder="PS-2026-" onChange={(e) => setG({ ...g, payslipPrefix: e.target.value })} /> */}
         <TextField select label="Session timeout" value={g.sessionMinutes} onChange={(e) => setG({ ...g, sessionMinutes: Number(e.target.value) })}>
           {SESSIONS.map((n) => <MenuItem key={n} value={n}>{n} minutes</MenuItem>)}
         </TextField>

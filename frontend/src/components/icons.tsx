@@ -15,6 +15,17 @@ const P = {
   det: <><rect x="4" y="3" width="16" height="18" rx="2" /><path d="M8 8h8M8 12h8M8 16h5" /></>,
 };
 
+/** Red PDF document icon (shown under a Generated payslip to download it again). */
+export function PdfIcon(props: SvgIconProps) {
+  return (
+    <SvgIcon {...props} viewBox="0 0 24 24">
+      <path d="M6 2.5h8.5L19.5 7.5V20a1.5 1.5 0 0 1-1.5 1.5H6A1.5 1.5 0 0 1 4.5 20V4A1.5 1.5 0 0 1 6 2.5z" fill="#fff" stroke="#e5484d" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M14.5 2.5v5h5" fill="none" stroke="#e5484d" strokeWidth="1.6" strokeLinejoin="round" />
+      <path d="M8 17.5c2.5-2.2 3.6-5 3.6-7.6 0-1-.8-1.2-1.1-.5-.5 1.4.8 4.2 3.4 5.6 1.4.7 2.6.4 2.4-.4-.3-.9-3.6-.5-6.2.6-1.1.5-1.8 1.4-2.1 2.3z" fill="none" stroke="#e5484d" strokeWidth="1.1" strokeLinejoin="round" strokeLinecap="round" />
+    </SvgIcon>
+  );
+}
+
 export type IconName = keyof typeof P;
 
 export function PIcon({ name, ...rest }: { name: IconName } & SvgIconProps) {

@@ -7,13 +7,15 @@ interface Props {
   open: boolean;
   monthLabels: string[];
   hasSignature: boolean;
+  /** 'download' re-downloads payslips that are already generated */
+  mode?: 'generate' | 'download';
   /** resolves on success; throws an Error with the message to show */
   onSubmit: (pin: string) => Promise<void>;
   onClose: () => void;
 }
 
 /** One box per digit, as in the prototype; the number of boxes is the PIN length set in Settings. */
-export default function PinDialog({ open, monthLabels, hasSignature, onSubmit, onClose }: Props) {
+export default function PinDialog({ open, monthLabels, hasSignature, mode = 'generate', onSubmit, onClose }: Props) {
   const [len, setLen] = useState(6);
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -64,9 +66,9 @@ export default function PinDialog({ open, monthLabels, hasSignature, onSubmit, o
         <DialogTitle id="pin-title">Enter PIN</DialogTitle>
         <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
           <DialogContentText sx={{ fontSize: 14 }}>
-            Enter your {len}-digit PIN to generate {n} payslip{n === 1 ? '' : 's'} ({monthLabels.join(', ')}).
+            Enter your {len}-digit PIN to {mode === 'download' ? 'download' : 'generate'} {n} payslip{n === 1 ? '' : 's'} ({monthLabels.join(', ')}).
           </DialogContentText>
-          {!hasSignature && (
+          {!hasSignature && mode === 'generate' && (
             <Alert severity="warning">
               You have not uploaded a signature. The payslip will be generated with an empty signature space. Upload one in Profile.
             </Alert>
@@ -88,7 +90,7 @@ export default function PinDialog({ open, monthLabels, hasSignature, onSubmit, o
         <DialogActions sx={{ px: 3, pb: 2.5, gap: 1.5, '& > :not(style)': { m: 0, flex: 1 } }}>
           <Button variant="outlined" onClick={close} disabled={busy}>Cancel</Button>
           <Button type="submit" variant="contained" disabled={!valid || busy}>
-            {busy ? 'Generating…' : 'Confirm'}
+            {busy ? (mode === 'download' ? 'Downloading…' : 'Generating…') : 'Confirm'}
           </Button>
         </DialogActions>
       </form>

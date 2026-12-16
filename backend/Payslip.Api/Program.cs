@@ -299,6 +299,12 @@ secured.MapPost("/payslips/generate", async (GenerateRequest r, PayslipService s
     c.Response.Headers.CacheControl = "no-store"; c.Response.Headers.ContentDisposition = $"attachment; filename=\"{f.FileName}\"";
     return Results.File(f.Bytes, f.ContentType, f.FileName);
 }).Need("generate", "download");
+secured.MapPost("/payslips/download", async (GenerateRequest r, PayslipService s, HttpContext c) =>
+{
+    var f = await s.DownloadAsync(r, Ctx(c));
+    c.Response.Headers.CacheControl = "no-store"; c.Response.Headers.ContentDisposition = $"attachment; filename=\"{f.FileName}\"";
+    return Results.File(f.Bytes, f.ContentType, f.FileName);
+}).Need("download");
 
 api.MapFallback(() => Results.Json(new { error = "Not found." }, statusCode: 404));
 app.MapFallbackToFile("index.html");

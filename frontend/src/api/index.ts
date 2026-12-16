@@ -98,6 +98,8 @@ export const employees = {
 
 export const payslips = {
   generate: (b: GenerateRequest) => download('/payslips/generate', { json: b }, 'payslip'),
+  /** Download an already generated payslip again (PIN required). */
+  redownload: (b: GenerateRequest) => download('/payslips/download', { json: b }, 'payslip'),
   cancel: (salaryMonthId: number, reason: string) =>
     request<void>(`/payslips/${salaryMonthId}/cancel`, { json: { reason } }),
 };

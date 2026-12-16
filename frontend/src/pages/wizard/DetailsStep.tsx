@@ -4,7 +4,7 @@ import {
   Alert, Box, Button, Card, Checkbox, Dialog, DialogActions, DialogContent, DialogContentText, DialogTitle, Snackbar,
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow, TextField, Typography,
 } from '@mui/material';
-import { PIcon } from '../../components/icons';
+import { PIcon, PdfIcon } from '../../components/icons';
 import { ApiError, employees as api, payslips, years as yearsApi } from '../../api';
 import type { MonthCol, MonthsResponse } from '../../api/types';
 import { GeneratorLine, errorText } from '../../components/common';
@@ -47,6 +47,7 @@ export default function DetailsStep() {
   const [drafts, setDrafts] = useState<Drafts>({});
   const [saving, setSaving] = useState(false);
   const [pinOpen, setPinOpen] = useState(false);
+  const [dlMonth, setDlMonth] = useState<MonthCol | null>(null);
   const [toast, setToast] = useState<string | null>(null);
   const [unlock, setUnlock] = useState<MonthCol | null>(null);
   const [reason, setReason] = useState('');
@@ -153,6 +154,13 @@ export default function DetailsStep() {
     setPinOpen(false);
     setToast(`Downloaded ${name}. The PDF opens with the password ${pdfPassword(data.employee.name, data.employee.code)}.`);
     await load();
+  };
+
+  const redownload = async (pin: string) => {
+    if (!data || !dlMonth || dlMonth.id == null) return;
+    const name = await payslips.redownload({ employeeId: id, salaryMonthIds: [dlMonth.id], pin });
+    setDlMonth(null);
+    setToast(`Downloaded ${name}. The PDF opens with the password ${pdfPassword(data.employee.name, data.employee.code)}.`);
   };
 
   const doUnlock = async () => {
@@ -300,7 +308,17 @@ export default function DetailsStep() {
                   <TableCell key={m.month} sx={{ ...numCell, whiteSpace: 'normal', fontSize: 12 }}>
                     {m.isGenerated ? (
                       <Box>
-                        {pill('Generated', true)}
+                        <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                          {pill('Generated', true)}
+                          <Box
+                            component="button" type="button"
+                            title="Download the PDF (PIN required)" aria-label={`Download payslip PDF ${m.label}`}
+                            onClick={() => setDlMonth(m)}
+                            sx={{ width: 30, height: 30, display: 'grid', placeItems: 'center', p: 0, cursor: 'pointer', borderRadius: '6px', border: `1px solid ${tokens.line}`, bgcolor: '#fff', '&:hover': { bgcolor: tokens.brandSoft }, '& svg': { fontSize: 20 } }}
+                          >
+                            <PdfIcon />
+                          </Box>
+                        </Box>
                         <Box sx={{ color: tokens.muted, mt: 0.5 }}>{formatDateTime(m.generatedAt)}<br />{m.generatedBy}</Box>
                         {user?.role === 'Admin' && (
                           <Box><Button size="small" onClick={() => { setUnlock(m); setReason(''); setUnlockError(null); }} aria-label={`Cancel payslip ${m.label}`}>Cancel payslip</Button></Box>
@@ -350,6 +368,15 @@ export default function DetailsStep() {
         hasSignature={!!user?.hasSignature}
         onSubmit={generate}
         onClose={() => setPinOpen(false)}
+      />
+
+      <PinDialog
+        open={!!dlMonth}
+        mode="download"
+        monthLabels={dlMonth ? [dlMonth.label] : []}
+        hasSignature
+        onSubmit={redownload}
+        onClose={() => setDlMonth(null)}
       />
 
       <Dialog open={!!unlock} onClose={() => !unlockBusy && setUnlock(null)} aria-labelledby="unlock-title">

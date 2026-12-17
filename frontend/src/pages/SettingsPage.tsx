@@ -249,7 +249,9 @@ function EmailCard() {
         <TextField label="Send test email to" type="email" value={to} onChange={(e) => setTo(e.target.value)} sx={{ maxWidth: 320 }} />
         <Button type="submit" variant="outlined" disabled={testBusy || !isValidEmail(to)} sx={{ height: 42 }}>Send test email</Button>
       </Box>
-      {testMsg && <Alert severity={testMsg.ok ? 'success' : 'error'} role="status" onClose={() => setTestMsg(null)}>{testMsg.text}</Alert>}
+      {testMsg && (testMsg.ok
+        ? <SuccessAlert text={testMsg.text} onClose={() => setTestMsg(null)} />
+        : <Alert severity="error" role="status" onClose={() => setTestMsg(null)}>{testMsg.text}</Alert>)}
     </Card>
   );
 }

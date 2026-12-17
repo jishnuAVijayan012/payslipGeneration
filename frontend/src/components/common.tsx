@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Alert, Box, Chip, IconButton, InputAdornment, TextField, Typography, type TextFieldProps } from '@mui/material';
 import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
@@ -90,4 +90,14 @@ export function GeneratorLine() {
       <span>· {roleLabel(user.role)}</span> */}
     </Typography>
   );
+}
+
+
+/** Success message with a close button; dismisses itself after 5 seconds. */
+export function SuccessAlert({ text, onClose }: { text: string; onClose: () => void }) {
+  useEffect(() => {
+    const id = setTimeout(onClose, 5000);
+    return () => clearTimeout(id);
+  }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <Alert severity="success" onClose={onClose}>{text}</Alert>;
 }

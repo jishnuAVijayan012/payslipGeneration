@@ -4,7 +4,7 @@ import Visibility from '@mui/icons-material/Visibility';
 import VisibilityOff from '@mui/icons-material/VisibilityOff';
 import type { GeneralSettings } from '../api/types';
 import { settings } from '../api';
-import { PageHeader, PasswordField, errorText } from '../components/common';
+import { PageHeader, PasswordField, SuccessAlert, errorText } from '../components/common';
 import { formatDateTime } from '../lib/dates';
 import { isValidEmail } from '../lib/password';
 import { tokens } from '../theme';
@@ -64,7 +64,7 @@ function SealCard() {
     <Card sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Typography variant="h3">Company seal</Typography>
       {error && <Alert severity="error" role="alert" onClose={() => setError(null)}>{error}</Alert>}
-      {ok && <Alert severity="success" onClose={() => setOk(null)}>{ok}</Alert>}
+      {ok && <SuccessAlert text={ok} onClose={() => setOk(null)} />}
       <Box sx={{ border: `1px dashed ${tokens.line}`, borderRadius: 2, p: 2, minHeight: 100, display: 'grid', placeItems: 'center', maxWidth: 320 }}>
         {has && !failed ? (
           <img src={settings.sealUrl(bust)} alt="Current company seal" style={{ maxWidth: '100%', maxHeight: 160 }} onError={() => setFailed(true)} />
@@ -133,7 +133,7 @@ function GeneralCard() {
   return (
     <Card component="form" onSubmit={(e) => { e.preventDefault(); void save(); }} noValidate sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2.5 }}>
       {error && <Alert severity="error" role="alert" onClose={() => setError(null)}>{error}</Alert>}
-      {ok && <Alert severity="success" onClose={() => setOk(null)}>{ok}</Alert>}
+      {ok && <SuccessAlert text={ok} onClose={() => setOk(null)} />}
       <Box sx={four}>
         <TextField label="Company name" value={g.companyName} onChange={(e) => setG({ ...g, companyName: e.target.value })} />
         {/* Payslip number prefix: hidden because payslips have no number yet (it was stored but never printed). Restore together with payslip numbering.
@@ -233,7 +233,7 @@ function EmailCard() {
     <Card sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2 }}>
       <Typography variant="h3">Email (OTP mailbox)</Typography>
       {error && <Alert severity="error" role="alert" onClose={() => setError(null)}>{error}</Alert>}
-      {ok && <Alert severity="success" onClose={() => setOk(null)}>{ok}</Alert>}
+      {ok && <SuccessAlert text={ok} onClose={() => setOk(null)} />}
       <Box component="form" onSubmit={(e) => { e.preventDefault(); void save(); }} sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', md: 'repeat(2,1fr)', lg: 'repeat(5,1fr)' }, gap: '18px 16px', alignItems: 'start' }}>
         <TextField label="SMTP server (host)" value={host} onChange={(e) => setHost(e.target.value)} required />
         <TextField label="Port" value={port} onChange={(e) => setPort(e.target.value.replace(/\D/g, ''))} error={portBad} required slotProps={{ htmlInput: { inputMode: 'numeric' } }} />

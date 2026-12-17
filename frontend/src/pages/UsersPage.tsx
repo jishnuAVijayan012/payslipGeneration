@@ -8,7 +8,7 @@ import SvgIcon from '@mui/material/SvgIcon';
 
 import { users as api } from '../api';
 import type { User } from '../api/types';
-import { PageHeader, StatusPill, errorText } from '../components/common';
+import { PageHeader, StatusPill, SuccessAlert, errorText } from '../components/common';
 import { useAuth } from '../auth/AuthContext';
 import { ROLES_ENABLED } from '../lib/role';
 
@@ -72,7 +72,7 @@ export default function UsersPage() {
         actions={<Button variant="contained" size="large" onClick={() => navigate('/users/new')} sx={{ px: 3, py: 1.4 }}>+&nbsp; Add new user</Button>}
       />
       {error && <Alert severity="error" role="alert" onClose={() => setError(null)}>{error}</Alert>}
-      {ok && <Alert severity="success" onClose={() => setOk(null)}>{ok}</Alert>}
+      {ok && <SuccessAlert text={ok} onClose={() => setOk(null)} />}
       <Card sx={{ overflowX: 'auto', px: 1.5, py: 1 }}>
         <Table aria-label="Users">
           <TableHead>

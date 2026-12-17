@@ -214,7 +214,13 @@ export default function DetailsStep() {
       return (
         <TextField
           value={text} error={bad} size="small" sx={{ width: 124, display: 'block', ml: 'auto' }}
-          onChange={(e) => setDrafts((d) => ({ ...d, [m.id as number]: { ...d[m.id as number], [code]: e.target.value } }))}
+          onChange={(e) => {
+            // numbers only: digits and a single decimal point
+            const raw = e.target.value.replace(/[^\d.]/g, '');
+            const i = raw.indexOf('.');
+            const v = i < 0 ? raw : raw.slice(0, i + 1) + raw.slice(i + 1).replace(/\./g, '');
+            setDrafts((d) => ({ ...d, [m.id as number]: { ...d[m.id as number], [code]: v } }));
+          }}
           slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': `${m.label} ${comp.label}`, style: { textAlign: 'right', padding: '6px 10px', width: '100%' } } }}
         />
       );

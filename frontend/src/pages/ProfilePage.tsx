@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Alert, Avatar, Box, Button, Card, Chip, Typography, TextField } from '@mui/material';
 import { initials } from '../components/AppShell';
 import { auth, profile } from '../api';
@@ -12,6 +12,16 @@ const MAX_W = 1000;
 const MAX_H = 400;
 
 /** VAL-09, browser side. Returns an error text or null. */
+
+/** Success message with a close button; dismisses itself after 5 seconds. */
+function SuccessAlert({ text, onClose }: { text: string; onClose: () => void }) {
+  useEffect(() => {
+    const id = setTimeout(onClose, 5000);
+    return () => clearTimeout(id);
+  }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <Alert severity="success" onClose={onClose}>{text}</Alert>;
+}
+
 export async function checkSignatureFile(file: File): Promise<string | null> {
   if (!['image/png', 'image/jpeg'].includes(file.type)) return 'The signature must be a PNG or JPG image.';
   if (file.size > MAX_BYTES) return 'The signature must be at most 1 MB.';
@@ -119,7 +129,7 @@ export default function ProfilePage() {
           </Box>
         </Box>
         {detError && <Alert severity="error" role="alert">{detError}</Alert>}
-        {detOk && <Alert severity="success">{detOk}</Alert>}
+        {detOk && <SuccessAlert text={detOk} onClose={() => setDetOk(null)} />}
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,1fr)', lg: 'repeat(4,1fr)' }, gap: '18px 20px' }}>
           <TextField label="Full name" value={editing ? d.fullName : user.fullName} onChange={(e) => setD({ ...d, fullName: e.target.value })} slotProps={{ input: { readOnly: !editing } }} />
           <TextField
@@ -149,7 +159,7 @@ export default function ProfilePage() {
           )}
         </Box>
         {sigError && <Alert severity="error" role="alert">{sigError}</Alert>}
-        {sigOk && <Alert severity="success">{sigOk}</Alert>}
+        {sigOk && <SuccessAlert text={sigOk} onClose={() => setSigOk(null)} />}
         <Box>
           <input
             ref={fileRef} id="sig-file" type="file" accept="image/png,image/jpeg" hidden
@@ -166,7 +176,7 @@ export default function ProfilePage() {
         <Typography variant="h2" sx={{ mb: 2 }}>Change password</Typography>
         <Box component="form" onSubmit={(e) => { e.preventDefault(); void savePw(); }} sx={{ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 420 }}>
           {pwError && <Alert severity="error" role="alert">{pwError}</Alert>}
-          {pwOk && <Alert severity="success">{pwOk}</Alert>}
+          {pwOk && <SuccessAlert text={pwOk} onClose={() => setPwOk(null)} />}
           <PasswordField label="Current password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
           <PasswordField label="New password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} helperText={PASSWORD_RULE} />
           <PasswordField

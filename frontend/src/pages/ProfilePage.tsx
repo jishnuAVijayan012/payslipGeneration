@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
 import { Alert, Avatar, Box, Button, Card, Chip, Typography, TextField } from '@mui/material';
 import { initials } from '../components/AppShell';
 import { auth, profile } from '../api';
 import { useAuth } from '../auth/AuthContext';
-import { PageHeader, PasswordField, errorText } from '../components/common';
+import { PageHeader, PasswordField, SuccessAlert, errorText } from '../components/common';
 import { checkPassword, PASSWORD_RULE } from '../lib/password';
 import { tokens } from '../theme';
 
@@ -12,15 +12,6 @@ const MAX_W = 1000;
 const MAX_H = 400;
 
 /** VAL-09, browser side. Returns an error text or null. */
-
-/** Success message with a close button; dismisses itself after 5 seconds. */
-function SuccessAlert({ text, onClose }: { text: string; onClose: () => void }) {
-  useEffect(() => {
-    const id = setTimeout(onClose, 5000);
-    return () => clearTimeout(id);
-  }, [text]); // eslint-disable-line react-hooks/exhaustive-deps
-  return <Alert severity="success" onClose={onClose}>{text}</Alert>;
-}
 
 export async function checkSignatureFile(file: File): Promise<string | null> {
   if (!['image/png', 'image/jpeg'].includes(file.type)) return 'The signature must be a PNG or JPG image.';

@@ -239,6 +239,7 @@ public class UserService
     {
         var email = (r.Email ?? "").Trim().ToLowerInvariant();
         if (string.IsNullOrWhiteSpace(r.FullName) || string.IsNullOrWhiteSpace(r.Designation)) throw new AppException(400, "Name and designation are required.");
+        if (string.IsNullOrWhiteSpace(r.EmployeeCode)) throw new AppException(400, "Employee code is required.");
         if (!Regex.IsMatch(email, @"^\S+@\S+\.\S+$")) throw new AppException(400, "Enter a valid email address.");
         if (r.Role is null || !Roles.All.Contains(r.Role)) throw new AppException(400, "Choose the role Admin, HR or Accountant.");
         if (!string.IsNullOrEmpty(r.Password) && !PasswordPolicy.IsValid(r.Password)) throw new AppException(400, PasswordPolicy.Rule);
@@ -322,6 +323,7 @@ public class UserService
     {
         var u = await db.Users.FirstOrDefaultAsync(x => x.UserId == id) ?? throw new AppException(404, "User not found.");
         if (string.IsNullOrWhiteSpace(r.FullName) || string.IsNullOrWhiteSpace(r.Designation)) throw new AppException(400, "Name and designation are required.");
+        if (string.IsNullOrWhiteSpace(r.EmployeeCode)) throw new AppException(400, "Employee code is required.");
         if (r.Role is null || !Roles.All.Contains(r.Role)) throw new AppException(400, "Choose the role Admin, HR or Accountant.");
         if (u.UserId == ctx.UserId && r.Role != u.Role) throw new AppException(400, "You cannot change your own role.");
         var changes = new List<string>();

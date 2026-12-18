@@ -93,11 +93,18 @@ public class ApiFlowTests : IClassFixture<Fixture>
         // edit + stale version conflict
         var ed = await a.Put($"/api/employees/{id}/months", new { year = "2026-27", months = new[] { new { id = mid, rowVersion = rv, lines = new Dictionary<string, decimal> { ["HRA"] = 1000m } } } }); Assert.Equal(HttpStatusCode.OK, ed.StatusCode);
         Assert.Equal(HttpStatusCode.Conflict, (await a.Put($"/api/employees/{id}/months", new { year = "2026-27", months = new[] { new { id = mid, rowVersion = rv, lines = new Dictionary<string, decimal> { ["HRA"] = 2000m } } } })).StatusCode);
+        // no company seal yet: generating is refused with a clear message
+        var noSeal = await a.Post("/api/payslips/generate", new { employeeId = id, salaryMonthIds = new[] { mid }, pin = "246810" });
+        Assert.Equal(HttpStatusCode.BadRequest, noSeal.StatusCode); Assert.Contains("seal_required", await noSeal.Content.ReadAsStringAsync());
+        byte[] sealPng;
+        using (var bmp = new SkiaSharp.SKBitmap(40, 40)) { bmp.Erase(SkiaSharp.SKColors.Red); using var img = SkiaSharp.SKImage.FromBitmap(bmp); sealPng = img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray(); }
+        Assert.Equal(HttpStatusCode.OK, (await a.Upload("/api/settings/seal", "seal.png", sealPng)).StatusCode);
         // wrong PIN, then right PIN
         var bad = await a.Post("/api/payslips/generate", new { employeeId = id, salaryMonthIds = new[] { mid }, pin = "000000" }); Assert.Equal(HttpStatusCode.Forbidden, bad.StatusCode);
         var ok = await a.Post("/api/payslips/generate", new { employeeId = id, salaryMonthIds = new[] { mid }, pin = "246810" });
         Assert.Equal(HttpStatusCode.OK, ok.StatusCode); Assert.Equal("application/pdf", ok.Content.Headers.ContentType!.MediaType);
         var pdf = await ok.Content.ReadAsByteArrayAsync(); Assert.StartsWith("%PDF", System.Text.Encoding.ASCII.GetString(pdf, 0, 4));
+        Assert.Equal(HttpStatusCode.NoContent, (await a.Delete("/api/settings/seal")).StatusCode);   // leave no seal behind for the other tests
         Assert.Contains("SeerooPaySlip-", ok.Content.Headers.ContentDisposition!.FileName!.Trim('"')); Assert.EndsWith("-OCT-2026.pdf", ok.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
         // generated month is locked for editing and cannot be generated twice
         var g2 = await a.Post("/api/payslips/generate", new { employeeId = id, salaryMonthIds = new[] { mid }, pin = "246810" }); Assert.Equal(HttpStatusCode.BadRequest, g2.StatusCode);

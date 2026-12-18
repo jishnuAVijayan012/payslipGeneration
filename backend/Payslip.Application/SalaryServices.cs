@@ -106,6 +106,7 @@ public class PayslipService
 
         if (me.Role != Roles.Admin && string.IsNullOrEmpty(me.SignatureFile)) throw new AppException(400, "Upload your signature in your profile before generating payslips.", code: "signature_required");   // signature is mandatory for HR and Accountant
         await CheckPinAsync(me, emp, tried, r.Pin, ctx);
+        if (!await settings.HasSealAsync()) throw new AppException(400, "The company seal is not uploaded. Upload it in Settings before generating payslips.", code: "seal_required");
 
         foreach (var m in months) if (m.IsGenerated) throw new AppException(400, $"Payslip for {FinancialYearCalc.MonthName(m.PeriodMonth)} {m.PeriodYear} is already generated.");
         var comps = await db.SalaryComponents.AsNoTracking().ToDictionaryAsync(c => c.ComponentId, c => c.Code);

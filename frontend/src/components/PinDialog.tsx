@@ -17,16 +17,18 @@ interface Props {
 /** One box per digit, as in the prototype; the number of boxes is the PIN length set in Settings. */
 export default function PinDialog({ open, monthLabels, hasSignature, mode = 'generate', onSubmit, onClose }: Props) {
   const [len, setLen] = useState(6);
+  const [sealSet, setSealSet] = useState(true);
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const boxes = useRef<(HTMLInputElement | null)[]>([]);
 
   useEffect(() => {
-    if (open) settings.pinLength().then((r) => setLen(r.pinLength)).catch(() => undefined);
+    if (open) settings.pinLength().then((r) => { setLen(r.pinLength); setSealSet(r.sealSet !== false); }).catch(() => undefined);
   }, [open]);
 
-  const valid = pin.length === len;
+  const sealMissing = mode === 'generate' && !sealSet;
+  const valid = pin.length === len && !sealMissing;
   const focus = (i: number) => setTimeout(() => boxes.current[Math.max(0, Math.min(i, len - 1))]?.focus(), 0);
 
   const type = (i: number, raw: string) => {
@@ -71,6 +73,11 @@ export default function PinDialog({ open, monthLabels, hasSignature, mode = 'gen
           {!hasSignature && mode === 'generate' && (
             <Alert severity="warning">
               You have not uploaded a signature. The payslip will be generated with an empty signature space. Upload one in Profile.
+            </Alert>
+          )}
+          {sealMissing && (
+            <Alert severity="error" role="alert">
+              The company seal is not uploaded. Upload it in Settings (an administrator can do this) before generating payslips.
             </Alert>
           )}
           {error && <Alert severity="error" role="alert">{error}</Alert>}

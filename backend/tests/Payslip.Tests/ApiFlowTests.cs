@@ -122,7 +122,7 @@ public class ApiFlowTests : IClassFixture<Fixture>
         var oct3 = grid3.GetProperty("months").EnumerateArray().First(m => m.GetProperty("month").GetInt32() == 10);
         Assert.False(oct3.GetProperty("isGenerated").GetBoolean()); Assert.True(oct3.GetProperty("isCancelled").GetBoolean());
         // HR cannot edit the cancelled payslip; the administrator can
-        Assert.Equal(HttpStatusCode.OK, (await a.Post("/api/users", new { fullName = "Cancel HR", email = "cancelhr@x.com", role = "HR", designation = "HR Executive", password = "Temp#1234" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await a.Post("/api/users", new { fullName = "Cancel HR", employeeCode = "E101", email = "cancelhr@x.com", role = "HR", designation = "HR Executive", password = "Temp#1234" })).StatusCode);
         var hr = new Client(fx); Assert.Equal(HttpStatusCode.OK, (await hr.Login("cancelhr@x.com", "Temp#1234")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await hr.Post("/api/auth/change-password", new { current = "Temp#1234", @new = "Hr#56789a" })).StatusCode);
         long rv3 = oct3.GetProperty("rowVersion").GetInt64();
@@ -162,7 +162,7 @@ public class ApiFlowTests : IClassFixture<Fixture>
         for (int i = 0; i < 5; i++) Assert.Equal(HttpStatusCode.Forbidden, (await a.Post("/api/payslips/generate", new { employeeId = id, salaryMonthIds = new[] { mid }, pin = "111111" })).StatusCode);
         Assert.Equal(HttpStatusCode.Locked, (await a.Post("/api/payslips/generate", new { employeeId = id, salaryMonthIds = new[] { mid }, pin = "246810" })).StatusCode);   // even the right PIN is refused during the lock
 
-        Assert.Equal(HttpStatusCode.OK, (await a.Post("/api/users", new { fullName = "Lock Me", email = "lock@x.com", role = "Accountant", designation = "Clerk", password = "Temp#1234" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await a.Post("/api/users", new { fullName = "Lock Me", employeeCode = "E102", email = "lock@x.com", role = "Accountant", designation = "Clerk", password = "Temp#1234" })).StatusCode);
         var c = new Client(fx); await c.Csrf();
         for (int i = 0; i < 5; i++) Assert.Equal(HttpStatusCode.Unauthorized, (await c.Post("/api/auth/login", new { email = "lock@x.com", password = "wrong" })).StatusCode);
         Assert.Equal(HttpStatusCode.Locked, (await c.Post("/api/auth/login", new { email = "lock@x.com", password = "Temp#1234" })).StatusCode);
@@ -175,7 +175,8 @@ public class ApiFlowTests : IClassFixture<Fixture>
         Assert.Equal(HttpStatusCode.Unauthorized, (await anon.Http.GetAsync("/api/dashboard")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await anon.Http.GetAsync("/api/users")).StatusCode);
         var a = await AdminAfterChange();
-        var cu = await a.Post("/api/users", new { fullName = "Hari HR", email = "hr@x.com", role = "HR", designation = "HR Executive", password = "Temp#1234" }); Assert.Equal(HttpStatusCode.OK, cu.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await a.Post("/api/users", new { fullName = "No Code", email = "nocode@x.com", role = "HR", designation = "HR Executive", password = "Temp#1234" })).StatusCode);   // employee code is required
+        var cu = await a.Post("/api/users", new { fullName = "Hari HR", employeeCode = "E103", email = "hr@x.com", role = "HR", designation = "HR Executive", password = "Temp#1234" }); Assert.Equal(HttpStatusCode.OK, cu.StatusCode);
         var h = new Client(fx); var lr = await h.Login("hr@x.com", "Temp#1234"); Assert.Equal(HttpStatusCode.OK, lr.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await h.Http.GetAsync("/api/dashboard")).StatusCode);                   // must change password first
         Assert.Equal(HttpStatusCode.OK, (await h.Post("/api/auth/change-password", new { current = "Temp#1234", @new = "Hr#56789a" })).StatusCode);

@@ -32,7 +32,7 @@ export default function UserFormPage() {
 
   const set = (k: keyof F) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
   const emailBad = isNew && f.email.length > 0 && !isValidEmail(f.email);
-  const valid = f.fullName.trim() && f.designation.trim() && (!isNew || isValidEmail(f.email));
+  const valid = f.fullName.trim() && f.employeeCode.trim() && f.designation.trim() && (!isNew || isValidEmail(f.email));
 
   const submit = async () => {
     setBusy(true); setError(null);
@@ -58,7 +58,7 @@ export default function UserFormPage() {
         {error && <Alert severity="error" role="alert">{error}</Alert>}
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,1fr)', lg: `repeat(${ROLES_ENABLED ? 5 : 4},1fr)` }, gap: '18px 20px', alignItems: 'start' }}>
           <TextField label="Full name" value={f.fullName} onChange={set('fullName')} required autoFocus />
-          <TextField label="Employee code" value={f.employeeCode} onChange={set('employeeCode')} />
+          <TextField label="Employee code" value={f.employeeCode} onChange={set('employeeCode')} required />
           <TextField label="Work email" type="email" value={f.email} onChange={set('email')} disabled={!isNew} error={emailBad} helperText={emailBad ? 'Enter a valid email address.' : ' '} required />
           <TextField label="Designation" value={f.designation} onChange={set('designation')} required />
           {ROLES_ENABLED && (

@@ -426,7 +426,7 @@ public class ProfileService
     public async Task<UserDto> SaveSignatureAsync(int id, Stream image, RequestContext ctx)
     {
         var u = await db.Users.FirstAsync(x => x.UserId == id);
-        u.SignatureFile = await store.SaveAsync(image, u.SignatureFile); u.UpdatedAt = clock.UtcNow;
+        u.SignatureFile = await store.SaveAsync(image, previousFile: null); u.UpdatedAt = clock.UtcNow;   // the old image stays: payslips already generated still print it
         log.Add(ctx, LogActions.SignatureUploaded); await db.SaveChangesAsync(); return UserDto.From(u);
     }
     public async Task<UserDto> UpdateAsync(int id, UpdateProfileRequest r, RequestContext ctx)

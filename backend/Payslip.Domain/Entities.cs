@@ -121,6 +121,10 @@ public class SalaryMonth
     public bool IsCancelled { get; set; }
     public DateTime? GeneratedAt { get; set; }
     public int? GeneratedByUserId { get; set; }
+    /// <summary>The signatory as at generation time. Downloads and the grid read only these, so a later profile or signature change never alters a generated payslip. Cleared on cancel.</summary>
+    public string? SignerName { get; set; }
+    public string? SignerDesignation { get; set; }
+    public string? SignerSignatureFile { get; set; }
     public long RowVersion { get; set; } = 1;            // concurrency token, incremented on every change
     public List<SalaryLine> Lines { get; set; } = new();
 }

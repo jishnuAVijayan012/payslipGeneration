@@ -71,6 +71,8 @@ export interface MonthCol {
   totalEarnings: number;
   totalDeductions: number;
   net: number;
+  /** the name printed on this month's payslip; its PDF password is made from it */
+  name?: string;
 }
 
 export interface EmployeeRef {

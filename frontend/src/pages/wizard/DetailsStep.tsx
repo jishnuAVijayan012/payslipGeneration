@@ -11,7 +11,7 @@ import { GeneratorLine, errorText } from '../../components/common';
 import PinDialog from '../../components/PinDialog';
 import { useAuth } from '../../auth/AuthContext';
 import { formatDateTime } from '../../lib/dates';
-import { canGenerate, computeTotals, draftLines, parseAmount, pdfPassword, PDF_NAME_LETTERS, validateDraft } from '../../lib/salary';
+import { canGenerate, computeTotals, draftLines, parseAmount, pdfPasswordText, PDF_NAME_LETTERS, validateDraft } from '../../lib/salary';
 import { tokens } from '../../theme';
 import { useWizard } from './WizardContext';
 
@@ -152,7 +152,7 @@ export default function DetailsStep() {
     const ids = data.months.filter((m) => m.id != null && ticked.has(m.id)).map((m) => m.id as number);
     const name = await payslips.generate({ employeeId: id, salaryMonthIds: ids, pin });
     setPinOpen(false);
-    setToast(`Downloaded ${name}. The PDF opens with the password ${pdfPassword(data.employee.name, data.employee.code)}.`);
+    setToast(`Downloaded ${name}. The PDF opens with the password ${pdfPasswordText(data.months, ids, data.employee.code)}.`);
     await load();
   };
 
@@ -160,7 +160,7 @@ export default function DetailsStep() {
     if (!data || !dlMonth || dlMonth.id == null) return;
     const name = await payslips.redownload({ employeeId: id, salaryMonthIds: [dlMonth.id], pin });
     setDlMonth(null);
-    setToast(`Downloaded ${name}. The PDF opens with the password ${pdfPassword(data.employee.name, data.employee.code)}.`);
+    setToast(`Downloaded ${name}. The PDF opens with the password ${pdfPasswordText(data.months, [dlMonth.id], data.employee.code)}.`);
   };
 
   const doUnlock = async () => {

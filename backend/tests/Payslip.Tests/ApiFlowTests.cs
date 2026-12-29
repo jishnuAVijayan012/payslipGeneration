@@ -90,6 +90,7 @@ public class ApiFlowTests : IClassFixture<Fixture>
         Assert.Equal(HttpStatusCode.BadRequest, (await a.Put("/api/settings/pin", new { pin = "123", confirm = "123" })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await a.Put("/api/settings/pin", new { pin = "246810", confirm = "246810" })).StatusCode);
         // import: SR0195 OCT 100000 / PF 8710
+        Assert.Equal(HttpStatusCode.OK, (await a.Upload("/api/profile/signature", "s.png", TestPng())).StatusCode);   // generating needs a signature
         var book = Book(("SEP2026", Array.Empty<object?[]>()), ("OCT2026", new[] { Emp("SR0195", "Anju Thomas", 100000, 8710), Emp("SR0267", "Reeba Alex", 50000, 0) }));
         var imp = await a.Upload("/api/import", "SALARY.xlsx", book); Assert.Equal(HttpStatusCode.OK, imp.StatusCode);
         var ij = await Client.Js(imp); Assert.Equal(2, ij.GetProperty("employeesAdded").GetInt32()); Assert.Equal(2, ij.GetProperty("monthsAdded").GetInt32()); Assert.Equal(1, ij.GetProperty("sheetsSkipped").GetArrayLength());
@@ -172,6 +173,7 @@ public class ApiFlowTests : IClassFixture<Fixture>
     public async Task Pin_WrongFiveTimes_LocksGenerate_AndWrongPasswordLocksAccount()
     {
         var a = await AdminAfterChange();
+        Assert.Equal(HttpStatusCode.OK, (await a.Upload("/api/profile/signature", "s.png", TestPng())).StatusCode);   // generating needs a signature
         await a.Put("/api/settings/pin", new { pin = "246810", confirm = "246810" });
         var imp = await a.Upload("/api/import", "p.xlsx", Book(("FEB2027", new[] { Emp("SR9001", "Pin Test", 5000, 0) }))); Assert.Equal(HttpStatusCode.OK, imp.StatusCode);
         var emps = await a.Http.GetFromJsonAsync<JsonElement>("/api/employees?year=2026-27&page=1");
@@ -301,8 +303,91 @@ public class ApiFlowTests : IClassFixture<Fixture>
     public async Task Signature_RejectsNonImages()
     {
         var a = await AdminAfterChange();
+        // other tests share this administrator and may already have uploaded one: the refused file must not change what is stored
+        async Task<string> Stored() { var r = await a.Http.GetAsync("/api/profile/signature"); return r.StatusCode + Convert.ToBase64String(await r.Content.ReadAsByteArrayAsync()); }
+        var before = await Stored();
         Assert.Equal(HttpStatusCode.BadRequest, (await a.Upload("/api/profile/signature", "s.png", System.Text.Encoding.UTF8.GetBytes("<html>"))).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await a.Http.GetAsync("/api/profile/signature")).StatusCode);
+        Assert.Equal(before, await Stored());
+    }
+
+    [Fact]
+    public async Task PayslipPassword_ShownForAMonth_OpensItsPdf_WhenALaterFileSpellsTheNameDifferently()
+    {
+        await AdminAfterChange();
+        using var server = ServerAt(new FakeClock { UtcNow = DateTime.UtcNow.AddMinutes(16) });   // past a PIN lock left by another test
+        var a = new Client(server);
+        Assert.Equal(HttpStatusCode.OK, (await a.Login("admin@x.com", "Admin#5678")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await a.Upload("/api/profile/signature", "s.png", TestPng())).StatusCode);   // generating needs a signature
+        await a.Put("/api/settings/pin", new { pin = "246810", confirm = "246810" });
+        foreach (var (sheet, name) in new[] { ("NOV2026", "Anu Joseph"), ("DEC2026", "K Anu Joseph") })
+            Assert.Equal(HttpStatusCode.OK, (await a.Upload("/api/import", "n.xlsx", Book((sheet, new[] { Emp("SR8801", name, 5000, 0) })))).StatusCode);
+        var emps = await a.Http.GetFromJsonAsync<JsonElement>("/api/employees?year=2026-27&page=1&search=SR8801");
+        int id = emps.GetProperty("items")[0].GetProperty("id").GetInt32();
+        var grid = await a.Http.GetFromJsonAsync<JsonElement>($"/api/employees/{id}/months?year=2026-27");
+        var dec = grid.GetProperty("months").EnumerateArray().First(m => m.GetProperty("month").GetInt32() == 12);
+        var shown = Payslip.Domain.PayslipPassword.For(dec.GetProperty("name").GetString(), "SR8801");
+        using (var bmp = new SkiaSharp.SKBitmap(40, 40))
+        using (var img = SkiaSharp.SKImage.FromBitmap(bmp)) Assert.Equal(HttpStatusCode.OK, (await a.Upload("/api/settings/seal", "seal.png", img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray())).StatusCode);
+        var res = await a.Post("/api/payslips/generate", new { employeeId = id, salaryMonthIds = new[] { dec.GetProperty("id").GetInt32() }, pin = "246810" });
+        Assert.True(res.StatusCode == HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        using var pdf = new MemoryStream(await res.Content.ReadAsByteArrayAsync());
+        Assert.Equal(1, PdfSharp.Pdf.IO.PdfReader.Open(pdf, shown, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import).PageCount);
+        Assert.Equal(HttpStatusCode.NoContent, (await a.Delete("/api/settings/seal")).StatusCode);   // leave no seal behind for the other tests
+    }
+
+    static byte[] TestPng() { using var bmp = new SkiaSharp.SKBitmap(40, 40); using var img = SkiaSharp.SKImage.FromBitmap(bmp); return img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray(); }
+
+    /// <summary>Generation needs both images, for every role. "Lost" means the database still names a file that is no longer on disk.</summary>
+    [Theory]
+    [InlineData("HR", "ok", "none", "seal_required")]
+    [InlineData("HR", "none", "ok", "signature_required")]
+    [InlineData("HR", "none", "none", "signature_required")]
+    [InlineData("HR", "ok", "lost", "seal_required")]
+    [InlineData("HR", "lost", "ok", "signature_required")]
+    [InlineData("Admin", "none", "ok", "signature_required")]
+    [InlineData("Admin", "ok", "none", "seal_required")]
+    [InlineData("HR", "ok", "ok", null)]
+    [InlineData("Admin", "ok", "ok", null)]
+    public async Task Generate_NeedsBothTheSignatureAndTheSeal(string role, string signature, string seal, string? refusal)
+    {
+        var admin = await AdminAfterChange();
+        await admin.Put("/api/settings/pin", new { pin = "246810", confirm = "246810" });
+        var key = Guid.NewGuid().ToString("N")[..8];
+        var (email, code) = ($"gen{key}@x.com", $"G{key}");
+        Assert.Equal(HttpStatusCode.OK, (await admin.Post("/api/users", new { fullName = "Gen User", employeeCode = code, email, role, designation = "Officer", password = "Temp#1234" })).StatusCode);
+        var u = new Client(fx);
+        Assert.Equal(HttpStatusCode.OK, (await u.Login(email, "Temp#1234")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await u.Post("/api/auth/change-password", new { current = "Temp#1234", @new = "Gen#56789a" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.Upload("/api/import", "g.xlsx", Book(("JAN2027", new[] { Emp(code, "Gen Employee", 5000, 0) })))).StatusCode);
+        var emps = await admin.Http.GetFromJsonAsync<JsonElement>($"/api/employees?year=2026-27&page=1&search={code}");
+        int id = emps.GetProperty("items")[0].GetProperty("id").GetInt32();
+        async Task<JsonElement> January() => (await admin.Http.GetFromJsonAsync<JsonElement>($"/api/employees/{id}/months?year=2026-27")).GetProperty("months").EnumerateArray().First(m => m.GetProperty("hasData").GetBoolean());
+
+        var signatures = Path.Combine(fx.Dir, "signatures");
+        async Task Put(Client who, string url, string state)
+        {
+            if (state == "none") return;
+            var before = Directory.GetFiles(signatures);
+            Assert.Equal(HttpStatusCode.OK, (await who.Upload(url, "i.png", TestPng())).StatusCode);
+            if (state == "lost") foreach (var f in Directory.GetFiles(signatures).Except(before)) File.Delete(f);
+        }
+        await admin.Delete("/api/settings/seal");
+        await Put(u, "/api/profile/signature", signature);
+        await Put(admin, "/api/settings/seal", seal);
+        try
+        {
+            // what the PIN dialog is told before the user types
+            var ready = await u.Http.GetFromJsonAsync<JsonElement>("/api/settings/pin-length");
+            Assert.Equal(signature == "ok", ready.GetProperty("signatureSet").GetBoolean());
+            Assert.Equal(seal == "ok", ready.GetProperty("sealSet").GetBoolean());
+
+            var res = await u.Post("/api/payslips/generate", new { employeeId = id, salaryMonthIds = new[] { (await January()).GetProperty("id").GetInt32() }, pin = "246810" });
+            var body = refusal == null ? "" : await res.Content.ReadAsStringAsync();
+            Assert.Equal(refusal == null ? HttpStatusCode.OK : HttpStatusCode.BadRequest, res.StatusCode);
+            if (refusal != null) Assert.Contains(refusal, body);
+            Assert.Equal(refusal == null, (await January()).GetProperty("isGenerated").GetBoolean());
+        }
+        finally { await admin.Delete("/api/settings/seal"); }
     }
 
     [Theory]

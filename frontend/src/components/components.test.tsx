@@ -4,7 +4,8 @@ import userEvent from '@testing-library/user-event';
 import PinDialog from './PinDialog';
 import WizardTabs, { isStepEnabled } from './WizardTabs';
 
-vi.mock('../api', () => ({ settings: { pinLength: () => Promise.resolve({ pinLength: 6 }) } }));
+const uploaded = vi.hoisted(() => ({ sealSet: true, signatureSet: true }));   // what the server says is uploaded
+vi.mock('../api', () => ({ settings: { pinLength: () => Promise.resolve({ pinLength: 6, ...uploaded }) } }));
 
 describe('PinDialog', () => {
   const setup = (onSubmit = vi.fn().mockResolvedValue(undefined)) => {
@@ -35,9 +36,33 @@ describe('PinDialog', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('PIN is incorrect.');
   });
 
-  it('reminds about a missing signature', () => {
+  it.each([
+    ['the seal is missing', false, true, [/company seal is not uploaded/i]],
+    ['the signature is missing', true, false, [/signature is not uploaded/i]],
+    ['both are missing', false, false, [/company seal is not uploaded/i, /signature is not uploaded/i]],
+  ])('blocks generating when %s', async (_, sealSet, signatureSet, warnings) => {
+    Object.assign(uploaded, { sealSet, signatureSet });
+    const user = userEvent.setup();
+    const { button, onSubmit } = setup();
+    for (const warning of warnings) expect(await screen.findByText(warning)).toBeInTheDocument();
+    await user.keyboard('123456');
+    expect(button).toBeDisabled();
+    expect(onSubmit).not.toHaveBeenCalled();
+    Object.assign(uploaded, { sealSet: true, signatureSet: true });
+  });
+
+  it('blocks a user with no signature before the server has answered', () => {
     render(<PinDialog open monthLabels={['Oct 2026']} hasSignature={false} onSubmit={vi.fn()} onClose={() => undefined} />);
-    expect(screen.getByText(/not uploaded a signature/i)).toBeInTheDocument();
+    expect(screen.getByText(/signature is not uploaded/i)).toBeInTheDocument();
+  });
+
+  it('does not block downloading an already generated payslip', async () => {
+    Object.assign(uploaded, { sealSet: false, signatureSet: false });
+    const user = userEvent.setup();
+    render(<PinDialog open mode="download" monthLabels={['Oct 2026']} hasSignature onSubmit={vi.fn()} onClose={() => undefined} />);
+    await user.keyboard('123456');
+    expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    Object.assign(uploaded, { sealSet: true, signatureSet: true });
   });
 });
 

@@ -53,7 +53,7 @@ public class SettingsService
     public SettingsService(IDb db, IPasswordHasher h, ISecretProtector s, IEmailSender m, ActivityLogService l, IClock c, ISignatureStore images) { this.db = db; hasher = h; secrets = s; mail = m; log = l; clock = c; this.images = images; }
 
     /// <summary>The one company seal printed on every payslip (decided 5 December 2026). Stored like the signatures, file name kept in the settings.</summary>
-    public async Task<bool> HasSealAsync() => !string.IsNullOrEmpty(await Get("Company.Seal"));
+    public async Task<bool> HasSealAsync() => await LoadSealAsync() != null;   // the image itself, not just a saved file name
     public async Task<byte[]?> LoadSealAsync() => await images.LoadAsync(await Get("Company.Seal"));
     public async Task SaveSealAsync(Stream image, RequestContext ctx)
     {

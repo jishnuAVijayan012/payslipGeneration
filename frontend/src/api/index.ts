@@ -9,6 +9,8 @@ export { ApiError, refreshCsrf, rawRequest };
 
 export const auth = {
   me: () => request<User>('/auth/me', { quiet401: true }),
+  /** keeps the session alive while the user is active; an expired session is handled like any other request */
+  keepAlive: () => request<User>('/auth/me'),
   login: async (email: string, password: string) => {
     const u = await request<User>('/auth/login', { json: { email, password } });
     await refreshCsrf();

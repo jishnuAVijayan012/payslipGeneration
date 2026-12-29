@@ -52,7 +52,7 @@ builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationSc
 {
     o.Cookie.Name = "payslip.auth"; o.Cookie.HttpOnly = true; o.Cookie.SameSite = SameSiteMode.Strict;
     o.Cookie.SecurePolicy = cfg.GetValue("Security:RequireHttps", true) ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
-    o.ExpireTimeSpan = TimeSpan.FromHours(8); o.SlidingExpiration = false;       // idle timeout (30 min) is enforced below
+    o.ExpireTimeSpan = TimeSpan.FromHours(8); o.SlidingExpiration = true;       // renewed while in use; the idle timeout set in Settings is enforced below
     o.Events.OnRedirectToLogin = c => { c.Response.StatusCode = 401; return Task.CompletedTask; };
     o.Events.OnRedirectToAccessDenied = c => { c.Response.StatusCode = 403; return Task.CompletedTask; };
 });
@@ -102,7 +102,6 @@ if (cfg.GetValue("Dev:LogOtp", false)) AuthService.OtpSink = (e, o) => Log.Warni
 
 try { using var s0 = app.Services.CreateScope(); RuntimeSettings.IdleMinutes = (await s0.ServiceProvider.GetRequiredService<SettingsService>().GetGeneralAsync()).SessionMinutes; } catch { }
 // ---------- pipeline ----------
-RuntimeSettings.IdleMinutes = cfg.GetValue("Security:IdleMinutes", 30);
 var sessions = new ConcurrentDictionary<string, DateTime>();       // session id -> last request
 var json = new { };
 

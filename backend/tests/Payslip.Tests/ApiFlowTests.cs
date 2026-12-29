@@ -237,6 +237,22 @@ public class ApiFlowTests : IClassFixture<Fixture>
     }
 
     [Fact]
+    public async Task SessionTimeout_SavedValueSurvivesRestart_AndActiveUsersAreNotCutOff()
+    {
+        var a = await AdminAfterChange();
+        object Settings(int minutes) => new { companyName = "X", payslipPrefix = "", pinLength = 6, sessionMinutes = minutes, requirePinDownload = true, emailPayslip = false };
+        Assert.Equal(HttpStatusCode.OK, (await a.Put("/api/settings/general", Settings(60))).StatusCode);
+        RuntimeSettings.IdleMinutes = 30;   // a restarted server begins with the default
+        using var restarted = new WebApplicationFactory<Program>(); using var http = restarted.CreateClient();
+        Assert.Equal(60, RuntimeSettings.IdleMinutes);
+
+        // the cookie is renewed while in use, so only idle time signs a user out
+        var cookie = restarted.Services.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>>().Get("Cookies");
+        Assert.True(cookie.SlidingExpiration);
+        Assert.Equal(HttpStatusCode.OK, (await a.Put("/api/settings/general", Settings(30))).StatusCode);
+    }
+
+    [Fact]
     public async Task Signature_RejectsNonImages()
     {
         var a = await AdminAfterChange();

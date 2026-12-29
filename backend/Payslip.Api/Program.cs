@@ -102,7 +102,6 @@ if (cfg.GetValue("Database:AutoMigrate", provider == "sqlite")) { using var s = 
 if (!string.IsNullOrWhiteSpace(cfg["App:PublicUrl"])) AppInfo.PublicUrl = cfg["App:PublicUrl"]!;
 if (cfg.GetValue("Dev:LogOtp", false)) AuthService.OtpSink = (e, o) => Log.Warning("DEV ONLY: reset code for {Email} is {Otp}", e, o);
 
-try { using var s0 = app.Services.CreateScope(); RuntimeSettings.IdleMinutes = (await s0.ServiceProvider.GetRequiredService<SettingsService>().GetGeneralAsync()).SessionMinutes; } catch { }
 // ---------- pipeline ----------
 var sessions = new Payslip.Api.SessionStore(dataDir);
 var json = new { };
@@ -171,9 +170,9 @@ app.Use(async (c, next) =>
 {
     if (c.User.Identity?.IsAuthenticated == true && c.Request.Path.StartsWithSegments("/api"))
     {
-        var sid = c.User.FindFirstValue("sid") ?? ""; var now = DateTime.UtcNow;
+        var sid = c.User.FindFirstValue("sid") ?? ""; var now = c.RequestServices.GetRequiredService<IClock>().UtcNow;
         var email = c.User.FindFirstValue(ClaimTypes.Email) ?? ""; int uid = int.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-        if (!sessions.TryGet(sid, out var last) || now - last > TimeSpan.FromMinutes(RuntimeSettings.IdleMinutes))
+        if (!sessions.TryGet(sid, out var last) || now - last > TimeSpan.FromMinutes(await c.RequestServices.GetRequiredService<SettingsService>().SessionMinutesAsync()))
         {
             sessions.Remove(sid); await c.SignOutAsync();
             if (last != default) { using var s = c.RequestServices.CreateScope(); await s.ServiceProvider.GetRequiredService<ActivityLogService>().WriteAsync(new(uid, email, sid, c.Connection.RemoteIpAddress?.ToString(), null), LogActions.SessionExpired); }
@@ -210,7 +209,7 @@ open.MapPost("/login", async (LoginRequest r, AuthService svc, HttpContext c) =>
 {
     var u = await svc.LoginAsync(r, Ctx(c)); var sid = Guid.NewGuid().ToString("N");
     var id = new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, u.UserId.ToString()), new Claim(ClaimTypes.Email, u.Email), new Claim(ClaimTypes.Role, u.Role), new Claim("sid", sid) }, CookieAuthenticationDefaults.AuthenticationScheme);
-    sessions.Touch(sid, DateTime.UtcNow);
+    sessions.Touch(sid, c.RequestServices.GetRequiredService<IClock>().UtcNow);
     await c.SignInAsync(new ClaimsPrincipal(id), new AuthenticationProperties { IsPersistent = false });
     return Results.Ok(UserDto.From(u));
 }).RequireRateLimiting("auth");

@@ -18,6 +18,13 @@ public class RecordingPdfWriter : IPdfWriter
     public byte[] Build(PayslipData data) { Last = data; return real.Build(data); }
 }
 
+/// <summary>A clock the test moves forward, to check time limits without waiting.</summary>
+public class FakeClock : TimeProvider, IClock
+{
+    public DateTime UtcNow { get; set; } = DateTime.UtcNow;
+    public override DateTimeOffset GetUtcNow() => new(UtcNow);
+}
+
 public class Fixture : IDisposable
 {
     public readonly RecordingPdfWriter Pdf = new();
@@ -39,7 +46,8 @@ public class Fixture : IDisposable
 public class Client
 {
     public readonly HttpClient Http; string token = "";
-    public Client(Fixture f) { Http = f.Factory.CreateClient(new() { HandleCookies = true, AllowAutoRedirect = false }); }
+    public Client(Fixture f) : this(f.Factory) { }
+    public Client(WebApplicationFactory<Program> server) { Http = server.CreateClient(new() { HandleCookies = true, AllowAutoRedirect = false }); }
     public async Task Csrf() { var r = await Http.GetFromJsonAsync<JsonElement>("/api/auth/csrf"); token = r.GetProperty("token").GetString()!; }
     HttpRequestMessage Req(HttpMethod m, string url, HttpContent? body) { var r = new HttpRequestMessage(m, url) { Content = body }; r.Headers.Add("X-XSRF-TOKEN", token); return r; }
     public Task<HttpResponseMessage> Post(string url, object? body = null) => Http.SendAsync(Req(HttpMethod.Post, url, JsonContent.Create(body ?? new { })));
@@ -236,20 +244,36 @@ public class ApiFlowTests : IClassFixture<Fixture>
         Assert.Equal("New Name", (await March()).GetProperty("generatedBy").GetString());
     }
 
-    [Fact]
-    public async Task SessionTimeout_SavedValueSurvivesRestart_AndActiveUsersAreNotCutOff()
+    static WebApplicationFactory<Program> ServerAt(FakeClock clock) => new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.ConfigureTestServices(s =>
     {
-        var a = await AdminAfterChange();
-        object Settings(int minutes) => new { companyName = "X", payslipPrefix = "", pinLength = 6, sessionMinutes = minutes, requirePinDownload = true, emailPayslip = false };
-        Assert.Equal(HttpStatusCode.OK, (await a.Put("/api/settings/general", Settings(60))).StatusCode);
-        RuntimeSettings.IdleMinutes = 30;   // a restarted server begins with the default
-        using var restarted = new WebApplicationFactory<Program>(); using var http = restarted.CreateClient();
-        Assert.Equal(60, RuntimeSettings.IdleMinutes);
+        s.AddSingleton<IClock>(clock);
+        s.Configure<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>("Cookies", o => o.TimeProvider = clock);   // the cookie ages with the same clock
+    }));
 
-        // the cookie is renewed while in use, so only idle time signs a user out
-        var cookie = restarted.Services.GetRequiredService<Microsoft.Extensions.Options.IOptionsMonitor<Microsoft.AspNetCore.Authentication.Cookies.CookieAuthenticationOptions>>().Get("Cookies");
-        Assert.True(cookie.SlidingExpiration);
-        Assert.Equal(HttpStatusCode.OK, (await a.Put("/api/settings/general", Settings(30))).StatusCode);
+    [Theory]
+    [InlineData(15)]
+    [InlineData(30)]
+    [InlineData(60)]
+    public async Task SessionTimeout_EndsOnlyAfterTheIdleTimeInSettings(int minutes)
+    {
+        var admin = await AdminAfterChange();
+        object Settings(int m) => new { companyName = "X", payslipPrefix = "", pinLength = 6, sessionMinutes = m, requirePinDownload = true, emailPayslip = false };
+        Assert.Equal(HttpStatusCode.OK, (await admin.Put("/api/settings/general", Settings(minutes))).StatusCode);
+        try
+        {
+            var clock = new FakeClock();
+            using var server = ServerAt(clock);     // a freshly started server must use the saved value
+            var u = new Client(server);
+            Assert.Equal(HttpStatusCode.OK, (await u.Login("admin@x.com", "Admin#5678")).StatusCode);
+            async Task<HttpStatusCode> After(TimeSpan idle, string url) { clock.UtcNow += idle; return (await u.Http.GetAsync(url)).StatusCode; }
+
+            var justInside = TimeSpan.FromMinutes(minutes) - TimeSpan.FromSeconds(1);
+            for (var i = 0; i < 40; i++)            // in use for far longer than any fixed limit, with pauses just inside the idle time
+                Assert.Equal(HttpStatusCode.OK, await After(justInside, i % 2 == 0 ? "/api/dashboard" : "/api/auth/me"));   // /auth/me is the browser's activity report
+            Assert.Equal(HttpStatusCode.OK, await After(TimeSpan.FromMinutes(minutes), "/api/dashboard"));
+            Assert.Equal(HttpStatusCode.Unauthorized, await After(TimeSpan.FromMinutes(minutes) + TimeSpan.FromSeconds(1), "/api/dashboard"));
+        }
+        finally { await admin.Put("/api/settings/general", Settings(30)); }
     }
 
     [Fact]

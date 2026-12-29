@@ -19,14 +19,14 @@ public sealed class SessionStore
     }
 
     public bool TryGet(string sid, out DateTime last) => items.TryGetValue(sid, out last);
-    public void Touch(string sid, DateTime at) { items[sid] = at; Save(); }
-    public void Remove(string sid) { if (items.TryRemove(sid, out _)) Save(); }
+    public void Touch(string sid, DateTime at) { items[sid] = at; Save(at); }
+    public void Remove(string sid) { if (items.TryRemove(sid, out _)) Save(DateTime.MinValue); }
 
-    void Save()
+    void Save(DateTime now)
     {
         lock (gate)
         {
-            foreach (var s in items) if (DateTime.UtcNow - s.Value > TimeSpan.FromDays(1)) items.TryRemove(s.Key, out _);   // long abandoned
+            foreach (var s in items) if (now - s.Value > TimeSpan.FromDays(1)) items.TryRemove(s.Key, out _);   // long abandoned
             try { File.WriteAllText(path + ".tmp", JsonSerializer.Serialize(items)); File.Move(path + ".tmp", path, overwrite: true); }
             catch (Exception ex) { Log.Warning(ex, "Sessions could not be saved"); }
         }

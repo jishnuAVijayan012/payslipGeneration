@@ -6,13 +6,16 @@ import type { EmployeeRef } from '../../api/types';
 import { GeneratorLine, errorText } from '../../components/common';
 import { useWizard } from './WizardContext';
 
+/** Shown both in the drop-down list and in the field once picked, so the two can't drift apart. */
+const employeeLabel = (o: EmployeeRef) => `${o.name} · ${o.code}`;
+
 /** One searchable box, as in the prototype: type the first letters of a name or code and pick from the list. */
 export default function SelectEmployeeStep() {
   const navigate = useNavigate();
   const { year, setYear, employee, setEmployee } = useWizard();
   const [years, setYears] = useState<string[]>([]);
   const [options, setOptions] = useState<EmployeeRef[]>([]);
-  const [input, setInput] = useState(employee ? employee.name : '');
+  const [input, setInput] = useState(employee ? employeeLabel(employee) : '');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [hideNoData, setHideNoData] = useState(false);
@@ -27,7 +30,8 @@ export default function SelectEmployeeStep() {
 
   useEffect(() => {
     if (!year) return;
-    const typed = employee && input === employee.name ? '' : input.trim();
+    // an edited selection still carries "· code", which the server can't match: search on the name part
+    const typed = employee && input === employeeLabel(employee) ? '' : input.split('·')[0].trim();
     const t = setTimeout(() => {
       setLoading(true);
       setError(null);
@@ -60,14 +64,14 @@ export default function SelectEmployeeStep() {
           value={employee}
           inputValue={input}
           filterOptions={(x) => x}
-          getOptionLabel={(o) => o.name}
+          getOptionLabel={employeeLabel}
           isOptionEqualToValue={(a, b) => a.id === b.id}
           noOptionsText="No employee found"
           onInputChange={(_, v, reason) => { if (reason !== 'reset') { setInput(v); if (employee) setEmployee(null); } }}
-          onChange={(_, v) => { setEmployee(v); setInput(v ? v.name : ''); }}
+          onChange={(_, v) => { setEmployee(v); setInput(v ? employeeLabel(v) : ''); }}
           renderOption={(props, o) => {
             const { key, ...rest } = props as typeof props & { key: string };
-            return <li key={key} {...rest}>{o.name} · {o.code}</li>;
+            return <li key={key} {...rest}>{employeeLabel(o)}</li>;
           }}
           renderInput={(p) => <TextField {...p} label="Employee" placeholder="Type a name or code" />}
         />

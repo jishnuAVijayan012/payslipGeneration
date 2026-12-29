@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Component, MonthCol } from '../api/types';
 import { formatMoney } from './money';
-import { canGenerate, computeTotals, isValidAmountText, parseAmount, pdfPassword, validateDraft } from './salary';
+import { canGenerate, computeTotals, isValidAmountText, parseAmount, pdfPassword, pdfPasswordText, validateDraft } from './salary';
 import { checkPassword, isValidPin } from './password';
 
 const comps: Component[] = [
@@ -68,6 +68,13 @@ describe('pdfPassword (same rule as the server)', () => {
   it('lower case input', () => expect(pdfPassword('anju thomas', 'sr0195')).toBe('ANJSR0195'));
   it('only letters of the name count; spaces in the code are dropped', () => expect(pdfPassword('Dr. A. K. Menon', ' SR 12 ')).toBe('DRASR12'));
   it('a short name uses all its letters', () => expect(pdfPassword('Jo', 'X1')).toBe('JOX1'));
+});
+
+describe('pdfPasswordText (the password shown after a download)', () => {
+  const months = [month({ id: 1, label: 'Nov 2026', name: 'Anu Joseph' }), month({ id: 2, label: 'Dec 2026', name: 'K Anu Joseph' })];
+  it('uses the name printed on that month, not the name first stored', () => expect(pdfPasswordText(months, [2], 'E1')).toBe('KANE1'));
+  it('lists each password when the months differ', () => expect(pdfPasswordText(months, [1, 2], 'E1')).toBe('ANUE1 (Nov 2026), KANE1 (Dec 2026)'));
+  it('shows one password when the months agree', () => expect(pdfPasswordText([months[0], month({ id: 3, name: 'Anu Joseph' })], [1, 3], 'E1')).toBe('ANUE1'));
 });
 
 describe('password and pin helpers', () => {

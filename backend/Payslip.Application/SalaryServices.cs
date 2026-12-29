@@ -45,7 +45,7 @@ public class SalaryService
             int y = FinancialYearCalc.YearOf(year, mo); var label = $"{FinancialYearCalc.MonthNames[mo - 1][..3]} {y}"; var sm = months.FirstOrDefault(m => m.PeriodMonth == mo && m.PeriodYear == y);
             if (sm == null) { cols.Add(new(mo, y, label, null, false, 0, false, null, null, false, new(), 0, 0, 0)); continue; }
             var lines = Reference.Components.ToDictionary(c => c.Code, _ => 0m); foreach (var l in sm.Lines) lines[comps[l.ComponentId]] = l.Amount;
-            cols.Add(new(mo, y, label, sm.SalaryMonthId, true, sm.RowVersion, sm.IsGenerated, sm.GeneratedAt == null ? null : DateTime.SpecifyKind(sm.GeneratedAt.Value, DateTimeKind.Utc), sm.SignerName, sm.IsEdited, lines, sm.TotalEarnings, sm.TotalDeductions, sm.NetSalary, sm.IsCancelled));
+            cols.Add(new(mo, y, label, sm.SalaryMonthId, true, sm.RowVersion, sm.IsGenerated, sm.GeneratedAt == null ? null : DateTime.SpecifyKind(sm.GeneratedAt.Value, DateTimeKind.Utc), sm.SignerName, sm.IsEdited, lines, sm.TotalEarnings, sm.TotalDeductions, sm.NetSalary, sm.IsCancelled, sm.FullNameSnapshot));
         }
         return new(new(e.EmployeeId, e.EmployeeCode, e.FullName, e.Designation), year, Reference.Components.Select(c => new ComponentDto(c.Code, c.PayslipLabel, c.Side)).ToList(), cols);
     }

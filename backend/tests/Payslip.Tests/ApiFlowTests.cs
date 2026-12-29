@@ -305,6 +305,30 @@ public class ApiFlowTests : IClassFixture<Fixture>
         Assert.Equal(HttpStatusCode.NotFound, (await a.Http.GetAsync("/api/profile/signature")).StatusCode);
     }
 
+    [Fact]
+    public async Task PayslipPassword_ShownForAMonth_OpensItsPdf_WhenALaterFileSpellsTheNameDifferently()
+    {
+        await AdminAfterChange();
+        using var server = ServerAt(new FakeClock { UtcNow = DateTime.UtcNow.AddMinutes(16) });   // past a PIN lock left by another test
+        var a = new Client(server);
+        Assert.Equal(HttpStatusCode.OK, (await a.Login("admin@x.com", "Admin#5678")).StatusCode);
+        await a.Put("/api/settings/pin", new { pin = "246810", confirm = "246810" });
+        foreach (var (sheet, name) in new[] { ("NOV2026", "Anu Joseph"), ("DEC2026", "K Anu Joseph") })
+            Assert.Equal(HttpStatusCode.OK, (await a.Upload("/api/import", "n.xlsx", Book((sheet, new[] { Emp("SR8801", name, 5000, 0) })))).StatusCode);
+        var emps = await a.Http.GetFromJsonAsync<JsonElement>("/api/employees?year=2026-27&page=1&search=SR8801");
+        int id = emps.GetProperty("items")[0].GetProperty("id").GetInt32();
+        var grid = await a.Http.GetFromJsonAsync<JsonElement>($"/api/employees/{id}/months?year=2026-27");
+        var dec = grid.GetProperty("months").EnumerateArray().First(m => m.GetProperty("month").GetInt32() == 12);
+        var shown = Payslip.Domain.PayslipPassword.For(dec.GetProperty("name").GetString(), "SR8801");
+        using (var bmp = new SkiaSharp.SKBitmap(40, 40))
+        using (var img = SkiaSharp.SKImage.FromBitmap(bmp)) Assert.Equal(HttpStatusCode.OK, (await a.Upload("/api/settings/seal", "seal.png", img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray())).StatusCode);
+        var res = await a.Post("/api/payslips/generate", new { employeeId = id, salaryMonthIds = new[] { dec.GetProperty("id").GetInt32() }, pin = "246810" });
+        Assert.True(res.StatusCode == HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        using var pdf = new MemoryStream(await res.Content.ReadAsByteArrayAsync());
+        Assert.Equal(1, PdfSharp.Pdf.IO.PdfReader.Open(pdf, shown, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import).PageCount);
+        Assert.Equal(HttpStatusCode.NoContent, (await a.Delete("/api/settings/seal")).StatusCode);   // leave no seal behind for the other tests
+    }
+
     [Theory]
     [InlineData("Priya Nair", "EMP001", "PRIEMP001")]
     [InlineData("anju thomas", "sr0195", "ANJSR0195")]

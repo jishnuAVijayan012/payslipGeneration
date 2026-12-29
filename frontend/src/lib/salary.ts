@@ -76,6 +76,16 @@ export function pdfPassword(name: string, code: string): string {
   return (letters + code.trim()).toUpperCase().replace(/\s+/g, '');
 }
 
+/**
+ * The password(s) of the downloaded payslips. Each PDF is locked with the name stored for its own month, which can be
+ * spelled differently from one upload to the next.
+ */
+export function pdfPasswordText(months: MonthCol[], ids: number[], code: string): string {
+  const picked = months.filter((m) => m.id != null && ids.includes(m.id)).map((m) => ({ label: m.label, password: pdfPassword(m.name ?? '', code) }));
+  const distinct = new Set(picked.map((p) => p.password));
+  return distinct.size === 1 ? picked[0].password : picked.map((p) => `${p.password} (${p.label})`).join(', ');
+}
+
 /** VAL-06 */
 export function canGenerate(months: MonthCol[], ticked: ReadonlySet<number>, hasUnsavedEdits: boolean): boolean {
   if (hasUnsavedEdits) return false;

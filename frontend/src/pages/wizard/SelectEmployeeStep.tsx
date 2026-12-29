@@ -62,7 +62,7 @@ export default function SelectEmployeeStep() {
       <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         {years.length > 0 && <TextField
           select label="Financial year" value={years.includes(year) ? year : ''} sx={{ maxWidth: 200 }}
-          onChange={(e) => { setYear(e.target.value); setEmployee(null); setInput(''); }}
+          onChange={(e) => { setYear(e.target.value); setEmployee(null); setInput(''); setOptions([]); }}   // last year's list must not stay pickable while the new one loads
         >
           {years.map((y) => <MenuItem key={y} value={y}>{y}</MenuItem>)}
         </TextField>}

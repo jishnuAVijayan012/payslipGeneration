@@ -156,6 +156,27 @@ public class ApiFlowTests : IClassFixture<Fixture>
         Assert.DoesNotContain("246810", JsonSerializer.Serialize(log));
     }
 
+    // the Select Employee drop-down reads page after page until it has "total"; this pins that the pages add up to everyone
+    [Fact]
+    public async Task EmployeeList_PagesAddUpToEveryEmployee_PastFifty()
+    {
+        var a = await AdminAfterChange();
+        var rows = Enumerable.Range(1, 120).Select(i => Emp($"PG{i:000}", $"Paged Person {i}", 5000, 0)).ToArray();
+        Assert.Equal(HttpStatusCode.OK, (await a.Upload("/api/import", "many.xlsx", Book(("JUN2031", rows)))).StatusCode);
+
+        var codes = new List<string>();
+        var total = 0;
+        for (var page = 1; page <= 3; page++)
+        {
+            var r = await Client.Js(await a.Http.GetAsync($"/api/employees?year=2031-32&page={page}"));
+            total = r.GetProperty("total").GetInt32();
+            codes.AddRange(r.GetProperty("items").EnumerateArray().Select(e => e.GetProperty("code").GetString()!));
+        }
+
+        Assert.Equal(120, total);
+        Assert.Equal(rows.Length, codes.Distinct().Count());
+    }
+
     [Fact]
     public async Task Import_Rules_RejectBadFiles_AndStoreNothing()
     {

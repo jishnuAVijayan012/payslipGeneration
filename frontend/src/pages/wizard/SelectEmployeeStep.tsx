@@ -32,15 +32,26 @@ export default function SelectEmployeeStep() {
     if (!year) return;
     // an edited selection still carries "· code", which the server can't match: search on the name part
     const typed = employee && input === employeeLabel(employee) ? '' : input.split('·')[0].trim();
-    const t = setTimeout(() => {
+    let stale = false;   // a newer search has started: drop what this one still brings back
+    const t = setTimeout(async () => {
       setLoading(true);
       setError(null);
-      api.list(year, 1, typed)
-        .then((r) => setOptions(r.items))
-        .catch((e) => setError(errorText(e)))
-        .finally(() => setLoading(false));
+      try {
+        // the server answers one page at a time, so ask until everyone matching is in the list
+        const items: EmployeeRef[] = [];
+        for (let page = 1; !stale; page++) {
+          const r = await api.list(year, page, typed);
+          items.push(...r.items);
+          if (r.items.length === 0 || items.length >= r.total) break;
+        }
+        if (!stale) setOptions(items);
+      } catch (e) {
+        if (!stale) setError(errorText(e));
+      } finally {
+        if (!stale) setLoading(false);
+      }
     }, 200);
-    return () => clearTimeout(t);
+    return () => { stale = true; clearTimeout(t); };
   }, [year, input, employee]);
 
   return (
@@ -51,7 +62,7 @@ export default function SelectEmployeeStep() {
       <Box sx={{ display: 'flex', gap: 2, flexWrap: 'wrap', alignItems: 'flex-start' }}>
         {years.length > 0 && <TextField
           select label="Financial year" value={years.includes(year) ? year : ''} sx={{ maxWidth: 200 }}
-          onChange={(e) => { setYear(e.target.value); setEmployee(null); setInput(''); }}
+          onChange={(e) => { setYear(e.target.value); setEmployee(null); setInput(''); setOptions([]); }}   // last year's list must not stay pickable while the new one loads
         >
           {years.map((y) => <MenuItem key={y} value={y}>{y}</MenuItem>)}
         </TextField>}

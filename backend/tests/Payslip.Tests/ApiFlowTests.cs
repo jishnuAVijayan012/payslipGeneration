@@ -129,10 +129,10 @@ public class ApiFlowTests : IClassFixture<Fixture>
         var grid2 = await a.Http.GetFromJsonAsync<JsonElement>($"/api/employees/{id}/months?year=2026-27");
         long rv2 = grid2.GetProperty("months").EnumerateArray().First(m => m.GetProperty("month").GetInt32() == 10).GetProperty("rowVersion").GetInt64();
         Assert.Equal(HttpStatusCode.BadRequest, (await a.Put($"/api/employees/{id}/months", new { year = "2026-27", months = new[] { new { id = mid, rowVersion = rv2, lines = new Dictionary<string, decimal> { ["HRA"] = 5m } } } })).StatusCode);
-        // the PDF is password protected: first 4 letters of the name + employee code, in capitals (it cannot be opened without it)
+        // the PDF is password protected: first 3 letters of the name + employee code, in capitals (it cannot be opened without it)
         Assert.Contains("/Encrypt", System.Text.Encoding.Latin1.GetString(pdf));
         Assert.ThrowsAny<Exception>(() => { using var s0 = new MemoryStream(pdf); PdfSharp.Pdf.IO.PdfReader.Open(s0, "WRONG1", PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import); });
-        using (var s1 = new MemoryStream(pdf)) Assert.Equal(1, PdfSharp.Pdf.IO.PdfReader.Open(s1, "ANJUSR0195", PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import).PageCount);
+        using (var s1 = new MemoryStream(pdf)) Assert.Equal(1, PdfSharp.Pdf.IO.PdfReader.Open(s1, "ANJSR0195", PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import).PageCount);
         // cancelling needs a reason; the month goes back to not generated and is marked cancelled
         Assert.Equal(HttpStatusCode.BadRequest, (await a.Post($"/api/payslips/{mid}/cancel", new { reason = " " })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await a.Post($"/api/payslips/{mid}/cancel", new { reason = "Wrong HRA" })).StatusCode);
@@ -306,11 +306,12 @@ public class ApiFlowTests : IClassFixture<Fixture>
     }
 
     [Theory]
-    [InlineData("Priya Nair", "EMP001", "PRIYEMP001")]
-    [InlineData("anju thomas", "sr0195", "ANJUSR0195")]
-    [InlineData("Dr. A. K. Menon", " SR 12 ", "DRAKSR12")]   // only letters of the name count; spaces in the code are dropped
+    [InlineData("Priya Nair", "EMP001", "PRIEMP001")]
+    [InlineData("anju thomas", "sr0195", "ANJSR0195")]
+    [InlineData("Anu", "E101", "ANUE101")]                    // a three-letter name is used in full
+    [InlineData("Dr. A. K. Menon", " SR 12 ", "DRASR12")]   // only letters of the name count; spaces in the code are dropped
     [InlineData("Jo", "X1", "JOX1")]                         // a short name uses all its letters
-    public void PayslipPassword_IsFirstFourLettersPlusCode_InCapitals(string name, string code, string expected)
+    public void PayslipPassword_IsFirstThreeLettersPlusCode_InCapitals(string name, string code, string expected)
         => Assert.Equal(expected, Payslip.Domain.PayslipPassword.For(name, code));
 
     [Fact]

@@ -64,12 +64,15 @@ export function validateDraft(
   return null;
 }
 
+/** Same value as the server's PayslipPassword.NameLetters. */
+export const PDF_NAME_LETTERS = 3;
+
 /**
- * Password that opens a generated payslip PDF: the first 4 letters of the employee's name plus the employee code, in capitals
- * (same rule as the server, PayslipPassword.For). "Priya Nair" with EMP001 gives PRIYEMP001.
+ * Password that opens a generated payslip PDF: the first 3 letters of the employee's name plus the employee code, in capitals
+ * (same rule as the server, PayslipPassword.For). "Priya Nair" with EMP001 gives PRIEMP001.
  */
 export function pdfPassword(name: string, code: string): string {
-  const letters = Array.from(name).filter((ch) => /\p{L}/u.test(ch)).slice(0, 4).join('');
+  const letters = Array.from(name).filter((ch) => /\p{L}/u.test(ch)).slice(0, PDF_NAME_LETTERS).join('');
   return (letters + code.trim()).toUpperCase().replace(/\s+/g, '');
 }
 

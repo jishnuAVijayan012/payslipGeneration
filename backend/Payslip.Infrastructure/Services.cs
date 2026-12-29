@@ -268,7 +268,7 @@ public class PdfSharpPayslipWriter : IPdfWriter
         foreach (var line in Wrap(d.SignerDesignation, reg, textW)) Right(line, reg, ly += 14);
         double signH = ly + 8 - y;
         g.DrawRectangle(pen, L, y, split - L, signH); g.DrawRectangle(pen, split, y, L + W - split, signH);
-        // The PDF opens only with the employee's password (first 4 letters of the name + employee code, in capitals). Printing stays allowed.
+        // The PDF opens only with the employee's password (PayslipPassword: first letters of the name + employee code, in capitals). Printing stays allowed.
         if (!string.IsNullOrWhiteSpace(d.EmployeeCode))
         {
             var sec = doc.SecuritySettings;

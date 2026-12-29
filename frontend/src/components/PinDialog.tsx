@@ -18,17 +18,19 @@ interface Props {
 export default function PinDialog({ open, monthLabels, hasSignature, mode = 'generate', onSubmit, onClose }: Props) {
   const [len, setLen] = useState(6);
   const [sealSet, setSealSet] = useState(true);
+  const [signatureSet, setSignatureSet] = useState(true);
   const [pin, setPin] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const boxes = useRef<(HTMLInputElement | null)[]>([]);
 
   useEffect(() => {
-    if (open) settings.pinLength().then((r) => { setLen(r.pinLength); setSealSet(r.sealSet !== false); }).catch(() => undefined);
+    if (open) settings.pinLength().then((r) => { setLen(r.pinLength); setSealSet(r.sealSet !== false); setSignatureSet(r.signatureSet !== false); }).catch(() => undefined);
   }, [open]);
 
   const sealMissing = mode === 'generate' && !sealSet;
-  const valid = pin.length === len && !sealMissing;
+  const signatureMissing = mode === 'generate' && (!hasSignature || !signatureSet);
+  const valid = pin.length === len && !sealMissing && !signatureMissing;
   const focus = (i: number) => setTimeout(() => boxes.current[Math.max(0, Math.min(i, len - 1))]?.focus(), 0);
 
   const type = (i: number, raw: string) => {
@@ -70,9 +72,9 @@ export default function PinDialog({ open, monthLabels, hasSignature, mode = 'gen
           <DialogContentText sx={{ fontSize: 14 }}>
             Enter your {len}-digit PIN to {mode === 'download' ? 'download' : 'generate'} {n} payslip{n === 1 ? '' : 's'} ({monthLabels.join(', ')}).
           </DialogContentText>
-          {!hasSignature && mode === 'generate' && (
-            <Alert severity="warning">
-              You have not uploaded a signature. The payslip will be generated with an empty signature space. Upload one in Profile.
+          {signatureMissing && (
+            <Alert severity="error" role="alert">
+              Your signature is not uploaded. Upload it in Profile before generating payslips.
             </Alert>
           )}
           {sealMissing && (

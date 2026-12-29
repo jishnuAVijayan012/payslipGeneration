@@ -102,14 +102,13 @@ public class PayslipService
         if (months.Count != ids.Count) throw new AppException(404, "Month not found.");
         var emp = months[0].Employee!; var tried = string.Join(", ", months.Select(m => $"{FinancialYearCalc.Mon3(m.PeriodMonth)}{m.PeriodYear}"));
 
-        if (me.Role != Roles.Admin && string.IsNullOrEmpty(me.SignatureFile)) throw new AppException(400, "Upload your signature in your profile before generating payslips.", code: "signature_required");   // signature is mandatory for HR and Accountant
+        // a payslip is never generated without both images, whatever the role; a saved file name with no image behind it counts as not uploaded
+        var signature = await sigs.LoadAsync(me.SignatureFile) ?? throw new AppException(400, "Upload your signature in your profile before generating payslips.", code: "signature_required");
         await CheckPinAsync(me, emp, tried, r.Pin, ctx);
-        if (!await settings.HasSealAsync()) throw new AppException(400, "The company seal is not uploaded. Upload it in Settings before generating payslips.", code: "seal_required");
+        var seal = await settings.LoadSealAsync() ?? throw new AppException(400, "The company seal is not uploaded. Upload it in Settings before generating payslips.", code: "seal_required");
 
         foreach (var m in months) if (m.IsGenerated) throw new AppException(400, $"Payslip for {FinancialYearCalc.MonthName(m.PeriodMonth)} {m.PeriodYear} is already generated.");
         var comps = await db.SalaryComponents.AsNoTracking().ToDictionaryAsync(c => c.ComponentId, c => c.Code);
-        var signature = await sigs.LoadAsync(me.SignatureFile);
-        var seal = await settings.LoadSealAsync();
         var company = (await settings.GetGeneralAsync()).CompanyName;
         var files = new List<(string Name, byte[] Bytes)>();
         foreach (var m in months)    // all PDFs first: if any fails none is marked

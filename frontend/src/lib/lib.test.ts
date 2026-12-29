@@ -63,9 +63,10 @@ describe('VAL-06 canGenerate', () => {
 });
 
 describe('pdfPassword (same rule as the server)', () => {
-  it('first 4 letters of the name + code, in capitals', () => expect(pdfPassword('Priya Nair', 'EMP001')).toBe('PRIYEMP001'));
-  it('lower case input', () => expect(pdfPassword('anju thomas', 'sr0195')).toBe('ANJUSR0195'));
-  it('only letters of the name count; spaces in the code are dropped', () => expect(pdfPassword('Dr. A. K. Menon', ' SR 12 ')).toBe('DRAKSR12'));
+  it('first 3 letters of the name + code, in capitals', () => expect(pdfPassword('Priya Nair', 'EMP001')).toBe('PRIEMP001'));
+  it('a three-letter name is used in full', () => expect(pdfPassword('Anu', 'E101')).toBe('ANUE101'));
+  it('lower case input', () => expect(pdfPassword('anju thomas', 'sr0195')).toBe('ANJSR0195'));
+  it('only letters of the name count; spaces in the code are dropped', () => expect(pdfPassword('Dr. A. K. Menon', ' SR 12 ')).toBe('DRASR12'));
   it('a short name uses all its letters', () => expect(pdfPassword('Jo', 'X1')).toBe('JOX1'));
 });
 

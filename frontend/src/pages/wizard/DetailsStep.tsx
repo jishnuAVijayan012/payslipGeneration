@@ -11,7 +11,7 @@ import { GeneratorLine, errorText } from '../../components/common';
 import PinDialog from '../../components/PinDialog';
 import { useAuth } from '../../auth/AuthContext';
 import { formatDateTime } from '../../lib/dates';
-import { canGenerate, computeTotals, draftLines, parseAmount, pdfPassword, validateDraft } from '../../lib/salary';
+import { canGenerate, computeTotals, draftLines, parseAmount, pdfPassword, PDF_NAME_LETTERS, validateDraft } from '../../lib/salary';
 import { tokens } from '../../theme';
 import { useWizard } from './WizardContext';
 
@@ -365,7 +365,7 @@ export default function DetailsStep() {
           <Button variant="outlined" onClick={() => navigate('/wizard/employees')}>Back</Button>
           <Button variant="contained" disabled={!generateEnabled} onClick={() => setPinOpen(true)} sx={{ px: 3 }}>Generate</Button>
         </Box>
-        <Typography variant="body2" sx={{ color: tokens.muted }}>Tick the months you want under their name at the top, then press Generate. The pencil in the Status row edits a month and turns into a save icon. Only uploaded months are shown. Every payslip PDF opens with a password: the first 4 letters of the employee's name and the employee code, in capitals (shown after you generate).</Typography>
+        <Typography variant="body2" sx={{ color: tokens.muted }}>Tick the months you want under their name at the top, then press Generate. The pencil in the Status row edits a month and turns into a save icon. Only uploaded months are shown. Every payslip PDF opens with a password: the first {PDF_NAME_LETTERS} letters of the employee's name and the employee code, in capitals (shown after you generate).</Typography>
       </Card>
 
       <PinDialog

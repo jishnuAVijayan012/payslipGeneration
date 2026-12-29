@@ -91,7 +91,7 @@ public static class FinancialYearCalc
     public static string Mon3(int m) => MonthNames[m - 1][..3].ToUpperInvariant();
 }
 
-/// <summary>Net salary in English words, thousand/million grouping, e.g. "Ninety-One Thousand Two Hundred and Ninety Only" (spec section 8).</summary>
+/// <summary>Net salary in English words, Indian grouping (thousand, lakh, crore), e.g. "One Lakh Eight Thousand Seven Hundred and Nine Only".</summary>
 public static class AmountInWords
 {
     static readonly string[] Ones = { "", "One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight", "Nine", "Ten", "Eleven", "Twelve", "Thirteen", "Fourteen", "Fifteen", "Sixteen", "Seventeen", "Eighteen", "Nineteen" };
@@ -99,25 +99,28 @@ public static class AmountInWords
     static string Two(int n) => n < 20 ? Ones[n] : Tens[n / 10] + (n % 10 > 0 ? "-" + Ones[n % 10] : "");
     static string Three(int n) => n >= 100 ? Ones[n / 100] + " Hundred" + (n % 100 > 0 ? " and " + Two(n % 100) : "") : Two(n);
 
+    // crore is the largest unit, so a bigger count of crores is itself written in words ("One Lakh Crore")
+    static string Words(long n)
+    {
+        var groups = new List<(long Value, string Name)> { (n / 1_00_00_000, "Crore"), (n / 1_00_000 % 100, "Lakh"), (n / 1000 % 100, "Thousand"), (n % 1000, "") };
+        groups.RemoveAll(x => x.Value == 0);
+        var sb = new System.Text.StringBuilder();
+        for (int i = 0; i < groups.Count; i++)
+        {
+            var (v, name) = groups[i];
+            if (sb.Length > 0) sb.Append(i == groups.Count - 1 && v < 100 ? " and " : " ");   // "One Thousand and One"
+            sb.Append(v >= 1000 ? Words(v) : Three((int)v)); if (name.Length > 0) sb.Append(' ').Append(name);
+        }
+        return sb.ToString();
+    }
+
     public static string Convert(decimal amount)
     {
         if (amount < 0) throw new ArgumentOutOfRangeException(nameof(amount));
         long total = (long)Math.Round(amount * 100m, MidpointRounding.AwayFromZero);
         long rupees = total / 100; int paise = (int)(total % 100);
         if (rupees == 0 && paise == 0) return "Zero Only";
-        var groups = new List<(int Value, string Name)>();
-        int billions = (int)(rupees / 1_000_000_000), millions = (int)(rupees / 1_000_000 % 1000), thousands = (int)(rupees / 1000 % 1000), units = (int)(rupees % 1000);
-        if (billions > 0) groups.Add((billions, "Billion"));
-        if (millions > 0) groups.Add((millions, "Million"));
-        if (thousands > 0) groups.Add((thousands, "Thousand"));
-        if (units > 0) groups.Add((units, ""));
-        var sb = new System.Text.StringBuilder();
-        for (int i = 0; i < groups.Count; i++)
-        {
-            var (v, name) = groups[i];
-            if (sb.Length > 0) sb.Append(i == groups.Count - 1 && v < 100 ? " and " : " ");   // "One Thousand and One"
-            sb.Append(Three(v)); if (name.Length > 0) sb.Append(' ').Append(name);
-        }
+        var sb = new System.Text.StringBuilder(Words(rupees));
         if (paise > 0) sb.Append(sb.Length > 0 ? " and " : "").Append(Two(paise)).Append(" Paise");
         return sb.Append(" Only").ToString();
     }

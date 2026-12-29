@@ -16,13 +16,13 @@ public class PayslipLayoutTests
     record Box(double X, double Y, double W, double H);          // PDF coordinates: the origin is bottom left
     record Page(double Width, List<Box> Cells, List<Box> Images, List<(double X, double Y)> Texts);
 
-    static Page Draw(string signer = "Meera Nair", string signerDesignation = "HR Manager", (int W, int H)? signature = null, (int W, int H)? seal = null)
+    static Page Draw(string signer = "Meera Nair", string signerDesignation = "HR Manager", (int W, int H)? signature = null, (int W, int H)? seal = null, decimal net = 0)
     {
         var (sig, stamp) = (signature ?? (1000, 100), seal ?? (400, 400));   // a size of 0 means no image
         static byte[] Png(int w, int h) { using var b = new SkiaSharp.SKBitmap(w, h); using var i = SkiaSharp.SKImage.FromBitmap(b); return i.Encode(SkiaSharp.SKEncodedImageFormat.Png, 90).ToArray(); }
         var amounts = Reference.Earnings.Concat(Reference.Deductions).ToDictionary(c => c.Code, _ => 1000m);
         // no employee code: the file is not password protected, so it can be read back. A wide signature is the hardest to fit.
-        var bytes = new PdfSharpPayslipWriter().Build(new PayslipData("SEEROO IT SOLUTIONS Pvt. Ltd.", "Cochin", "Sample Employee", "Designer", 9, 2026, amounts, 8000, 8000, 0, "Zero Only",
+        var bytes = new PdfSharpPayslipWriter().Build(new PayslipData("SEEROO IT SOLUTIONS Pvt. Ltd.", "Cochin", "Sample Employee", "Designer", 9, 2026, amounts, 8000, 8000, net, AmountInWords.Convert(net),
             signer, signerDesignation, sig.W == 0 ? null : Png(sig.W, sig.H), stamp.W == 0 ? null : Png(stamp.W, stamp.H)));
         using var doc = PdfReader.Open(new MemoryStream(bytes), PdfDocumentOpenMode.Import);
         var page = new Page(doc.Pages[0].Width.Point, new(), new(), new());
@@ -44,6 +44,16 @@ public class PayslipLayoutTests
     }
 
     static bool Inside(Box inner, Box outer) => inner.X >= outer.X && inner.Y >= outer.Y && inner.X + inner.W <= outer.X + outer.W && inner.Y + inner.H <= outer.Y + outer.H;
+
+    [Theory]
+    [InlineData("114956")]
+    [InlineData("987654321.99")]
+    public void LongNetSalaryInWords_WrapsAndGrowsItsRow(string net)
+    {
+        static Box NetCell(Page p) => p.Cells.Where(c => c.W > p.Width / 2 && c.W < p.Cells.Max(x => x.W)).Single();   // wider than any other cell, narrower than the table
+        var (small, large) = (NetCell(Draw()), NetCell(Draw(net: decimal.Parse(net, CultureInfo.InvariantCulture))));
+        Assert.True(large.H > small.H, "the words do not wrap onto a second line");
+    }
 
     [Fact]
     public void Logo_IsCentredAtTheTop()

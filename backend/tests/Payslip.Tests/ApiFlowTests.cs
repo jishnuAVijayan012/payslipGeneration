@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using ClosedXML.Excel;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using Payslip.Application;
@@ -9,8 +10,17 @@ using Xunit;
 
 namespace Payslip.Tests;
 
+/// <summary>Builds the real PDF and remembers what was printed (the file itself is password protected).</summary>
+public class RecordingPdfWriter : IPdfWriter
+{
+    readonly Payslip.Infrastructure.PdfSharpPayslipWriter real = new();
+    public PayslipData? Last;
+    public byte[] Build(PayslipData data) { Last = data; return real.Build(data); }
+}
+
 public class Fixture : IDisposable
 {
+    public readonly RecordingPdfWriter Pdf = new();
     public readonly string Dir = Path.Combine(Path.GetTempPath(), "payslip-test-" + Guid.NewGuid().ToString("N"));
     public readonly WebApplicationFactory<Program> Factory;
     public Fixture()
@@ -19,7 +29,7 @@ public class Fixture : IDisposable
         Environment.SetEnvironmentVariable("Database__Provider", "sqlite"); Environment.SetEnvironmentVariable("Storage__Directory", Dir);
         Environment.SetEnvironmentVariable("Security__Pbkdf2Iterations", "1000"); Environment.SetEnvironmentVariable("Security__RequireHttps", "false");
         Environment.SetEnvironmentVariable("Security__AuthPerMinute", "10000"); Environment.SetEnvironmentVariable("Dev__LogOtp", "false");
-        Factory = new WebApplicationFactory<Program>();
+        Factory = new WebApplicationFactory<Program>().WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<IPdfWriter>(Pdf)));
         using var s = Factory.Services.CreateScope();
         s.ServiceProvider.GetRequiredService<UserService>().CreateFirstAdminAsync("admin@x.com", "Admin One", "Admin#1234").GetAwaiter().GetResult();
     }
@@ -184,6 +194,46 @@ public class ApiFlowTests : IClassFixture<Fixture>
         Assert.Equal(HttpStatusCode.Forbidden, (await h.Http.GetAsync("/api/users")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await h.Put("/api/settings/pin", new { pin = "123456", confirm = "123456" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await h.Http.GetAsync("/api/activity-log")).StatusCode);
+    }
+
+    static byte[] Png(SkiaSharp.SKColor color)
+    {
+        using var bmp = new SkiaSharp.SKBitmap(40, 20); bmp.Erase(color); using var img = SkiaSharp.SKImage.FromBitmap(bmp); return img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray();
+    }
+
+    [Fact]
+    public async Task GeneratedPayslip_KeepsItsSignatory_UntilCancelledAndGeneratedAgain()
+    {
+        var a = await AdminAfterChange();
+        await a.Put("/api/settings/pin", new { pin = "246810", confirm = "246810" });
+        Assert.Equal(HttpStatusCode.OK, (await a.Upload("/api/settings/seal", "seal.png", Png(SkiaSharp.SKColors.Red))).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await a.Upload("/api/import", "s.xlsx", Book(("MAR2027", new[] { Emp("SR7001", "Sign Test", 5000, 0) })))).StatusCode);
+        var emps = await a.Http.GetFromJsonAsync<JsonElement>("/api/employees?year=2026-27&page=1");
+        int id = emps.GetProperty("items").EnumerateArray().First(e => e.GetProperty("code").GetString() == "SR7001").GetProperty("id").GetInt32();
+        async Task<JsonElement> March() => (await a.Http.GetFromJsonAsync<JsonElement>($"/api/employees/{id}/months?year=2026-27")).GetProperty("months").EnumerateArray().First(m => m.GetProperty("hasData").GetBoolean());
+        int mid = (await March()).GetProperty("id").GetInt32();
+
+        Assert.Equal(HttpStatusCode.OK, (await a.Post("/api/users", new { fullName = "Old Name", employeeCode = "E701", email = "signer@x.com", role = "HR", designation = "Old Title", password = "Temp#1234" })).StatusCode);
+        var h = new Client(fx); Assert.Equal(HttpStatusCode.OK, (await h.Login("signer@x.com", "Temp#1234")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await h.Post("/api/auth/change-password", new { current = "Temp#1234", @new = "Hr#56789a" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await h.Upload("/api/profile/signature", "s.png", Png(SkiaSharp.SKColors.Blue))).StatusCode);
+        var body = new { employeeId = id, salaryMonthIds = new[] { mid }, pin = "246810" };
+        Assert.Equal(HttpStatusCode.OK, (await h.Post("/api/payslips/generate", body)).StatusCode);
+        var original = fx.Pdf.Last!; Assert.NotNull(original.Signature);
+
+        // name, designation and signature all change after generation
+        Assert.Equal(HttpStatusCode.OK, (await h.Put("/api/profile", new { fullName = "New Name", designation = "New Title", mobile = "", department = "", city = "", employeeCode = "" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await h.Upload("/api/profile/signature", "s.png", Png(SkiaSharp.SKColors.Green))).StatusCode);
+
+        Assert.Equal(HttpStatusCode.OK, (await a.Post("/api/payslips/download", body)).StatusCode);
+        Assert.Equal("Old Name", fx.Pdf.Last!.SignerName); Assert.Equal("Old Title", fx.Pdf.Last!.SignerDesignation); Assert.Equal(original.Signature, fx.Pdf.Last!.Signature);
+        Assert.Equal("Old Name", (await March()).GetProperty("generatedBy").GetString());
+
+        // cancelled and generated again: the current details are used
+        Assert.Equal(HttpStatusCode.OK, (await a.Post($"/api/payslips/{mid}/cancel", new { reason = "New signatory" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await h.Post("/api/payslips/generate", body)).StatusCode);
+        Assert.Equal("New Name", fx.Pdf.Last!.SignerName); Assert.Equal("New Title", fx.Pdf.Last!.SignerDesignation); Assert.NotEqual(original.Signature, fx.Pdf.Last!.Signature);
+        Assert.Equal("New Name", (await March()).GetProperty("generatedBy").GetString());
     }
 
     [Fact]

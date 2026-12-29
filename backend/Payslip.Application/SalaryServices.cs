@@ -39,15 +39,13 @@ public class SalaryService
         year ??= (await YearsAsync()).FirstOrDefault() ?? throw new AppException(404, "No data loaded.");
         var months = await db.SalaryMonths.AsNoTracking().Include(m => m.Lines).Where(m => m.EmployeeId == employeeId && m.FinancialYear!.Label == year).ToListAsync();
         var comps = await db.SalaryComponents.AsNoTracking().ToDictionaryAsync(c => c.ComponentId, c => c.Code);
-        var genBy = months.Where(m => m.GeneratedByUserId != null).Select(m => m.GeneratedByUserId!.Value).Distinct().ToList();
-        var names = await db.Users.AsNoTracking().Where(u => genBy.Contains(u.UserId)).ToDictionaryAsync(u => u.UserId, u => u.FullName);
         var cols = new List<MonthCol>();
         foreach (var mo in FinancialYearCalc.MonthOrder)
         {
             int y = FinancialYearCalc.YearOf(year, mo); var label = $"{FinancialYearCalc.MonthNames[mo - 1][..3]} {y}"; var sm = months.FirstOrDefault(m => m.PeriodMonth == mo && m.PeriodYear == y);
             if (sm == null) { cols.Add(new(mo, y, label, null, false, 0, false, null, null, false, new(), 0, 0, 0)); continue; }
             var lines = Reference.Components.ToDictionary(c => c.Code, _ => 0m); foreach (var l in sm.Lines) lines[comps[l.ComponentId]] = l.Amount;
-            cols.Add(new(mo, y, label, sm.SalaryMonthId, true, sm.RowVersion, sm.IsGenerated, sm.GeneratedAt == null ? null : DateTime.SpecifyKind(sm.GeneratedAt.Value, DateTimeKind.Utc), sm.GeneratedByUserId is int gid && names.TryGetValue(gid, out var gn) ? gn : null, sm.IsEdited, lines, sm.TotalEarnings, sm.TotalDeductions, sm.NetSalary, sm.IsCancelled));
+            cols.Add(new(mo, y, label, sm.SalaryMonthId, true, sm.RowVersion, sm.IsGenerated, sm.GeneratedAt == null ? null : DateTime.SpecifyKind(sm.GeneratedAt.Value, DateTimeKind.Utc), sm.SignerName, sm.IsEdited, lines, sm.TotalEarnings, sm.TotalDeductions, sm.NetSalary, sm.IsCancelled));
         }
         return new(new(e.EmployeeId, e.EmployeeCode, e.FullName, e.Designation), year, Reference.Components.Select(c => new ComponentDto(c.Code, c.PayslipLabel, c.Side)).ToList(), cols);
     }
@@ -126,7 +124,7 @@ public class PayslipService
             catch (Exception) { throw new AppException(500, $"The payslip for {FinancialYearCalc.MonthName(m.PeriodMonth)} {m.PeriodYear} could not be created. Nothing was generated."); }
         }
         var now = clock.UtcNow;
-        foreach (var m in months) { m.IsGenerated = true; m.IsCancelled = false; m.GeneratedAt = now; m.GeneratedByUserId = me.UserId; m.RowVersion++; }
+        foreach (var m in months) { m.IsGenerated = true; m.IsCancelled = false; m.GeneratedAt = now; m.GeneratedByUserId = me.UserId; m.SignerName = me.FullName; m.SignerDesignation = me.Designation; m.SignerSignatureFile = me.SignatureFile; m.RowVersion++; }
         log.Add(ctx, LogActions.Generated, emp.EmployeeCode, emp.FullName, tried, details: $"{string.Join(", ", files.Select(f => f.Name))}; signature of {me.FullName}");
         await db.SaveChangesAsync();
 
@@ -151,7 +149,7 @@ public class PayslipService
         me.PinFailedCount = 0; me.PinLockedUntil = null;
     }
 
-    /// <summary>Downloads the PDF of months that are already generated again, after the PIN. It is rebuilt from the saved figures and carries the signature of the user who generated it.</summary>
+    /// <summary>Downloads the PDF of months that are already generated again, after the PIN. It is rebuilt from the saved figures and the signatory saved at generation time, never from the user's current profile.</summary>
     public async Task<FileResult> DownloadAsync(GenerateRequest r, RequestContext ctx)
     {
         var ids = (r.SalaryMonthIds ?? new()).Distinct().ToList();
@@ -166,19 +164,15 @@ public class PayslipService
         var comps = await db.SalaryComponents.AsNoTracking().ToDictionaryAsync(c => c.ComponentId, c => c.Code);
         var seal = await settings.LoadSealAsync();
         var company = (await settings.GetGeneralAsync()).CompanyName;
-        var signers = new Dictionary<int, User?>();
         var files = new List<(string Name, byte[] Bytes)>();
         foreach (var m in months)
         {
             try
             {
-                var uid = m.GeneratedByUserId ?? me.UserId;
-                if (!signers.TryGetValue(uid, out var by)) signers[uid] = by = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.UserId == uid);
-                by ??= me;
-                var signature = await sigs.LoadAsync(by.SignatureFile);
+                var signature = await sigs.LoadAsync(m.SignerSignatureFile);
                 var amounts = m.Lines.ToDictionary(l => comps[l.ComponentId], l => l.Amount); var (te, td, net) = SalaryCalculator.Totals(amounts);
                 files.Add(($"SeerooPaySlip-{Compact(m.FullNameSnapshot)}-{FinancialYearCalc.Mon3(m.PeriodMonth)}-{m.PeriodYear}.pdf",
-                    pdf.Build(new PayslipData(company, opt.CompanyAddress, m.FullNameSnapshot, m.DesignationSnapshot, m.PeriodMonth, m.PeriodYear, amounts, te, td, net, AmountInWords.Convert(net), by.FullName, by.Designation, signature, seal, emp.EmployeeCode))));
+                    pdf.Build(new PayslipData(company, opt.CompanyAddress, m.FullNameSnapshot, m.DesignationSnapshot, m.PeriodMonth, m.PeriodYear, amounts, te, td, net, AmountInWords.Convert(net), m.SignerName ?? "", m.SignerDesignation ?? "", signature, seal, emp.EmployeeCode))));
             }
             catch (Exception) { throw new AppException(500, $"The payslip for {FinancialYearCalc.MonthName(m.PeriodMonth)} {m.PeriodYear} could not be created."); }
         }
@@ -203,7 +197,7 @@ public class PayslipService
         if (string.IsNullOrWhiteSpace(reason)) throw new AppException(400, "Give a reason for cancelling the payslip.");
         var m = await db.SalaryMonths.Include(x => x.Employee).FirstOrDefaultAsync(x => x.SalaryMonthId == salaryMonthId) ?? throw new AppException(404, "Month not found.");
         if (!m.IsGenerated) throw new AppException(400, "This month is not generated.");
-        m.IsGenerated = false; m.IsCancelled = true; m.GeneratedAt = null; m.GeneratedByUserId = null; m.RowVersion++;
+        m.IsGenerated = false; m.IsCancelled = true; m.GeneratedAt = null; m.GeneratedByUserId = null; m.SignerName = null; m.SignerDesignation = null; m.SignerSignatureFile = null; m.RowVersion++;
         log.Add(ctx, LogActions.Cancelled, m.Employee!.EmployeeCode, m.Employee.FullName, $"{FinancialYearCalc.Mon3(m.PeriodMonth)}{m.PeriodYear}", details: $"Administrator cancelled this payslip. Reason: {reason.Trim()}");
         await db.SaveChangesAsync();
     }

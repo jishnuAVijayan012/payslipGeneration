@@ -38,6 +38,7 @@ public class AppDbContext : DbContext, IDb
         {
             e.HasKey(x => x.SalaryMonthId); e.HasIndex(x => new { x.EmployeeId, x.PeriodYear, x.PeriodMonth }).IsUnique();
             e.Property(x => x.FullNameSnapshot).HasMaxLength(150); e.Property(x => x.DesignationSnapshot).HasMaxLength(150);
+            e.Property(x => x.SignerName).HasMaxLength(150); e.Property(x => x.SignerDesignation).HasMaxLength(150); e.Property(x => x.SignerSignatureFile).HasMaxLength(100);
             e.Property(x => x.TotalEarnings).HasPrecision(12, 2); e.Property(x => x.TotalDeductions).HasPrecision(12, 2); e.Property(x => x.NetSalary).HasPrecision(12, 2);
             e.Property(x => x.RowVersion).IsConcurrencyToken();
             e.HasOne(x => x.Employee).WithMany().HasForeignKey(x => x.EmployeeId).OnDelete(DeleteBehavior.Restrict);

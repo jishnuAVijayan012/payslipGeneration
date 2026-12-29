@@ -1,10 +1,10 @@
-using System.Collections.Concurrent;
 using System.Globalization;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.RateLimiting;
 using Microsoft.EntityFrameworkCore;
@@ -48,11 +48,13 @@ builder.Services.AddSingleton<ISignatureStore>(new FileSignatureStore(Path.Combi
 builder.Services.AddSingleton(cfg.GetSection("Payslip").Get<PayslipOptions>() ?? new PayslipOptions());
 foreach (var t in new[] { typeof(ActivityLogService), typeof(SettingsService), typeof(AuthService), typeof(UserService), typeof(ProfileService), typeof(ImportService), typeof(SalaryService), typeof(PayslipService) }) builder.Services.AddScoped(t);
 
+// the keys that encrypt the sign-in cookie are kept with the data, so a redeployed container can still read it
+builder.Services.AddDataProtection().SetApplicationName("payslip").PersistKeysToFileSystem(new DirectoryInfo(Path.Combine(dataDir, "keys")));
 builder.Services.AddAuthentication(CookieAuthenticationDefaults.AuthenticationScheme).AddCookie(o =>
 {
     o.Cookie.Name = "payslip.auth"; o.Cookie.HttpOnly = true; o.Cookie.SameSite = SameSiteMode.Strict;
     o.Cookie.SecurePolicy = cfg.GetValue("Security:RequireHttps", true) ? CookieSecurePolicy.Always : CookieSecurePolicy.SameAsRequest;
-    o.ExpireTimeSpan = TimeSpan.FromHours(8); o.SlidingExpiration = false;       // idle timeout (30 min) is enforced below
+    o.ExpireTimeSpan = TimeSpan.FromHours(8); o.SlidingExpiration = true;       // renewed while in use; the idle timeout set in Settings is enforced below
     o.Events.OnRedirectToLogin = c => { c.Response.StatusCode = 401; return Task.CompletedTask; };
     o.Events.OnRedirectToAccessDenied = c => { c.Response.StatusCode = 403; return Task.CompletedTask; };
 });
@@ -100,10 +102,8 @@ if (cfg.GetValue("Database:AutoMigrate", provider == "sqlite")) { using var s = 
 if (!string.IsNullOrWhiteSpace(cfg["App:PublicUrl"])) AppInfo.PublicUrl = cfg["App:PublicUrl"]!;
 if (cfg.GetValue("Dev:LogOtp", false)) AuthService.OtpSink = (e, o) => Log.Warning("DEV ONLY: reset code for {Email} is {Otp}", e, o);
 
-try { using var s0 = app.Services.CreateScope(); RuntimeSettings.IdleMinutes = (await s0.ServiceProvider.GetRequiredService<SettingsService>().GetGeneralAsync()).SessionMinutes; } catch { }
 // ---------- pipeline ----------
-RuntimeSettings.IdleMinutes = cfg.GetValue("Security:IdleMinutes", 30);
-var sessions = new ConcurrentDictionary<string, DateTime>();       // session id -> last request
+var sessions = new Payslip.Api.SessionStore(dataDir);
 var json = new { };
 
 app.UseSerilogRequestLogging(o => o.GetLevel = (c, _, _) => Serilog.Events.LogEventLevel.Debug);
@@ -170,19 +170,19 @@ app.Use(async (c, next) =>
 {
     if (c.User.Identity?.IsAuthenticated == true && c.Request.Path.StartsWithSegments("/api"))
     {
-        var sid = c.User.FindFirstValue("sid") ?? ""; var now = DateTime.UtcNow;
+        var sid = c.User.FindFirstValue("sid") ?? ""; var now = c.RequestServices.GetRequiredService<IClock>().UtcNow;
         var email = c.User.FindFirstValue(ClaimTypes.Email) ?? ""; int uid = int.Parse(c.User.FindFirstValue(ClaimTypes.NameIdentifier)!);
-        if (!sessions.TryGetValue(sid, out var last) || now - last > TimeSpan.FromMinutes(RuntimeSettings.IdleMinutes))
+        if (!sessions.TryGet(sid, out var last) || now - last > TimeSpan.FromMinutes(await c.RequestServices.GetRequiredService<SettingsService>().SessionMinutesAsync()))
         {
-            sessions.TryRemove(sid, out _); await c.SignOutAsync();
+            sessions.Remove(sid); await c.SignOutAsync();
             if (last != default) { using var s = c.RequestServices.CreateScope(); await s.ServiceProvider.GetRequiredService<ActivityLogService>().WriteAsync(new(uid, email, sid, c.Connection.RemoteIpAddress?.ToString(), null), LogActions.SessionExpired); }
             c.Response.StatusCode = 401; await c.Response.WriteAsJsonAsync(new { error = "Your session expired. Please log in again.", code = "session" }); return;
         }
-        sessions[sid] = now;
+        sessions.Touch(sid, now);
         if (!c.Request.Path.StartsWithSegments("/api/auth"))
         {
             var db = c.RequestServices.GetRequiredService<IDb>(); var u = await db.Users.AsNoTracking().Where(x => x.UserId == uid).Select(x => new { x.IsActive, x.MustChangePassword }).FirstOrDefaultAsync();
-            if (u == null || !u.IsActive) { sessions.TryRemove(sid, out _); await c.SignOutAsync(); c.Response.StatusCode = 401; await c.Response.WriteAsJsonAsync(new { error = "Your session expired. Please log in again.", code = "session" }); return; }
+            if (u == null || !u.IsActive) { sessions.Remove(sid); await c.SignOutAsync(); c.Response.StatusCode = 401; await c.Response.WriteAsJsonAsync(new { error = "Your session expired. Please log in again.", code = "session" }); return; }
             if (u.MustChangePassword) { c.Response.StatusCode = 403; await c.Response.WriteAsJsonAsync(new { error = "You must change your password before continuing.", code = "mustChange" }); return; }
         }
     }
@@ -209,13 +209,13 @@ open.MapPost("/login", async (LoginRequest r, AuthService svc, HttpContext c) =>
 {
     var u = await svc.LoginAsync(r, Ctx(c)); var sid = Guid.NewGuid().ToString("N");
     var id = new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, u.UserId.ToString()), new Claim(ClaimTypes.Email, u.Email), new Claim(ClaimTypes.Role, u.Role), new Claim("sid", sid) }, CookieAuthenticationDefaults.AuthenticationScheme);
-    sessions[sid] = DateTime.UtcNow;
+    sessions.Touch(sid, c.RequestServices.GetRequiredService<IClock>().UtcNow);
     await c.SignInAsync(new ClaimsPrincipal(id), new AuthenticationProperties { IsPersistent = false });
     return Results.Ok(UserDto.From(u));
 }).RequireRateLimiting("auth");
 open.MapPost("/logout", async (HttpContext c, ActivityLogService log) =>
 {
-    if (c.User.Identity?.IsAuthenticated == true) { sessions.TryRemove(c.User.FindFirstValue("sid") ?? "", out _); await log.WriteAsync(Ctx(c), LogActions.Logout); }
+    if (c.User.Identity?.IsAuthenticated == true) { sessions.Remove(c.User.FindFirstValue("sid") ?? ""); await log.WriteAsync(Ctx(c), LogActions.Logout); }
     await c.SignOutAsync(); return Results.Ok();
 });
 open.MapGet("/me", async (HttpContext c, ProfileService p) => c.User.Identity?.IsAuthenticated == true ? Results.Ok(await p.GetAsync(Uid(c))) : Results.Json(new { error = "Not signed in." }, statusCode: 401));

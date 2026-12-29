@@ -86,12 +86,14 @@ public class SettingsService
         await db.SaveChangesAsync();
     }
 
-    /// <summary>Company-wide options (Settings screen). Session minutes is applied by the server's idle check.</summary>
+    /// <summary>The idle time saved in Settings. Read by the server's idle check every time, so no stale copy can sign a user out early.</summary>
+    public async Task<int> SessionMinutesAsync() => int.TryParse(await Get("Session.Minutes"), out var n) && n is 15 or 30 or 60 ? n : 30;
+
+    /// <summary>Company-wide options (Settings screen).</summary>
     public async Task<GeneralSettingsDto> GetGeneralAsync()
     {
-        int I(string? v, int d, params int[] ok) => int.TryParse(v, out var n) && ok.Contains(n) ? n : d;
         return new(await Get("Company.Name") ?? "SEEROO IT SOLUTIONS Pvt. Ltd.", await Get("Payslip.Prefix") ?? "",
-            PayslipRules.PinLength, I(await Get("Session.Minutes"), 30, 15, 30, 60),
+            PayslipRules.PinLength, await SessionMinutesAsync(),
             await Get("Pin.RequireDownload") != "false", await Get("Payslip.EmailToEmployee") == "true");
     }
     public async Task SetGeneralAsync(GeneralSettingsDto r, RequestContext ctx)
@@ -102,7 +104,6 @@ public class SettingsService
         await Set("Company.Name", r.CompanyName.Trim()); await Set("Payslip.Prefix", (r.PayslipPrefix ?? "").Trim());
         await Set("Pin.RequireDownload", r.RequirePinDownload ? "true" : "false"); await Set("Payslip.EmailToEmployee", r.EmailPayslip ? "true" : "false");
         await Set("Session.Minutes", r.SessionMinutes.ToString());
-        RuntimeSettings.IdleMinutes = r.SessionMinutes;
         log.Add(ctx, LogActions.SettingsChanged);
         await db.SaveChangesAsync();
     }
@@ -449,7 +450,6 @@ public class ProfileService
 }
 
 /// <summary>Values the request pipeline reads on every call (set from Settings).</summary>
-public static class RuntimeSettings { public static volatile int IdleMinutes = 30; }
 /// <summary>Fixed business rules (decided at the review of 1 December 2026).</summary>
 public static class PayslipRules { public const int PinLength = 6; }
 /// <summary>Where the web app is reached from outside; used for the link in the welcome email.</summary>

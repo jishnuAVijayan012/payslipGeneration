@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { auth, refreshCsrf } from '../api';
 import { onSessionExpired } from '../api/client';
 import type { User } from '../api/types';
+import { trackActivity } from './activity';
 
 interface AuthState {
   user: User | null;
@@ -47,6 +48,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       onSessionExpired(null);
     };
   }, []);
+
+  const signedIn = user !== null;
+  useEffect(() => {
+    if (!signedIn) return;
+    return trackActivity(() => {
+      auth.keepAlive().catch(() => undefined);
+    });
+  }, [signedIn]);
 
   const login = useCallback(async (email: string, password: string) => {
     const u = await auth.login(email, password);

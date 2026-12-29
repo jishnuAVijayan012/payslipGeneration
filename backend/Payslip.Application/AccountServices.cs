@@ -225,15 +225,15 @@ public class UserService
     public UserService(IDb db, IPasswordHasher h, IClock c, ActivityLogService l, SettingsService st, IEmailSender m, ISecretProtector s, ILogger<UserService> logger) { this.db = db; hasher = h; clock = c; log = l; settings = st; mail = m; secrets = s; this.logger = logger; }
     public const int InviteDays = 3;
 
-    /// <summary>The list also says, per user, whether a welcome email was sent after the account was created (taken from the activity log: "Welcome email sent" for the user's address dated after the account's creation, or the user has already set a password or signed in). The Users page shows Resend only when it was not.</summary>
+    /// <summary>The list also says, per user, whether they have created a password of their own. The Users page offers Resend welcome email until then, however many mails were already sent.</summary>
     public async Task<List<UserDto>> ListAsync()
     {
         var users = await db.Users.AsNoTracking().Where(u => u.Role != Roles.Admin).OrderBy(u => u.FullName).ToListAsync();
-        var sent = await db.ActivityLog.AsNoTracking().Where(l => l.Action == LogActions.WelcomeMailSent && l.Details != null).Select(l => new { l.Details, l.At }).ToListAsync();
-        var lastSent = sent.GroupBy(x => x.Details!.ToLowerInvariant()).ToDictionary(g => g.Key, g => g.Max(x => x.At));
-        // A user who has already created a password or signed in obviously got the invitation, even if the send was never recorded (accounts created before sends were logged).
-        var active = (await db.ActivityLog.AsNoTracking().Where(l => (l.Action == LogActions.Login || l.Action == LogActions.PasswordReset) && l.UserId != null).Select(l => l.UserId!.Value).Distinct().ToListAsync()).ToHashSet();
-        return users.Select(u => UserDto.From(u) with { WelcomeEmailSent = (lastSent.TryGetValue(u.Email.ToLowerInvariant(), out var at) && at >= u.CreatedAt) || active.Contains(u.UserId) }).ToList();
+        // Taken from the activity log. A temporary password (MustChangePassword) is not one of their own. Entries older than the account belong to a deleted user whose id was reused.
+        var own = new[] { LogActions.PasswordReset, LogActions.PasswordChanged, LogActions.Login };   // the invite link logs PasswordReset; nobody signs in without a password
+        var seen = await db.ActivityLog.AsNoTracking().Where(l => own.Contains(l.Action) && l.UserId != null).GroupBy(l => l.UserId!.Value).Select(g => new { g.Key, Last = g.Max(l => l.At) }).ToListAsync();
+        var lastSeen = seen.ToDictionary(x => x.Key, x => x.Last);
+        return users.Select(u => UserDto.From(u) with { PasswordCreated = !u.MustChangePassword && lastSeen.TryGetValue(u.UserId, out var at) && at >= u.CreatedAt }).ToList();
     }
 
     public async Task<UserDto> CreateAsync(CreateUserRequest r, RequestContext ctx)

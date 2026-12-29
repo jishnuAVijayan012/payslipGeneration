@@ -156,6 +156,47 @@ public class ApiFlowTests : IClassFixture<Fixture>
         Assert.DoesNotContain("246810", JsonSerializer.Serialize(log));
     }
 
+    // Resend welcome email stays on the Users page until the person has a password of their own, however many mails went out
+    static async Task<bool> PasswordCreated(Client admin, string email)
+        => (await Client.Js(await admin.Http.GetAsync("/api/users"))).EnumerateArray().Single(u => u.GetProperty("email").GetString() == email).GetProperty("passwordCreated").GetBoolean();
+
+    [Fact]
+    public async Task Users_InvitedUser_CountsAsPending_UntilThePasswordIsCreated()
+    {
+        var a = await AdminAfterChange();
+        const string email = "invited@x.com";
+        Assert.Equal(HttpStatusCode.OK, (await a.Post("/api/users", new { fullName = "Invited User", employeeCode = "E801", email, role = "HR", designation = "HR Executive" })).StatusCode);
+        Assert.False(await PasswordCreated(a, email));
+
+        const string token = "invite-token";
+        using (var s = fx.Factory.Services.CreateScope())
+        {
+            var db = s.ServiceProvider.GetRequiredService<IDb>(); var secrets = s.ServiceProvider.GetRequiredService<ISecretProtector>();
+            var id = db.Users.Single(u => u.Email == email).UserId; var now = DateTime.UtcNow;
+            db.ActivityLog.Add(new Payslip.Domain.ActivityLogEntry { Action = Payslip.Domain.LogActions.WelcomeMailSent, Details = email, At = now });
+            db.PasswordResets.Add(new Payslip.Domain.PasswordReset { UserId = id, OtpHash = "invite", ResetTokenHash = secrets.KeyedHash(token), VerifiedAt = now, ExpiresAt = now.AddDays(3), CreatedAt = now });
+            await db.SaveChangesAsync();
+        }
+        Assert.False(await PasswordCreated(a, email));   // the mail was sent, but no password yet
+
+        var u = new Client(fx); await u.Csrf();
+        Assert.Equal(HttpStatusCode.OK, (await u.Post("/api/auth/reset", new { email, resetToken = token, password = "Created#1234" })).StatusCode);
+        Assert.True(await PasswordCreated(a, email));
+    }
+
+    [Fact]
+    public async Task Users_TemporaryPassword_CountsAsPending_UntilItIsChanged()
+    {
+        var a = await AdminAfterChange();
+        const string email = "temp@x.com";
+        Assert.Equal(HttpStatusCode.OK, (await a.Post("/api/users", new { fullName = "Temp User", employeeCode = "E802", email, role = "HR", designation = "HR Executive", password = "Temp#1234" })).StatusCode);
+        var u = new Client(fx); Assert.Equal(HttpStatusCode.OK, (await u.Login(email, "Temp#1234")).StatusCode);
+        Assert.False(await PasswordCreated(a, email));   // signing in with the temporary password is not creating one
+
+        Assert.Equal(HttpStatusCode.OK, (await u.Post("/api/auth/change-password", new { current = "Temp#1234", @new = "Created#1234" })).StatusCode);
+        Assert.True(await PasswordCreated(a, email));
+    }
+
     // the Select Employee drop-down reads page after page until it has "total"; this pins that the pages add up to everyone
     [Fact]
     public async Task EmployeeList_PagesAddUpToEveryEmployee_PastFifty()

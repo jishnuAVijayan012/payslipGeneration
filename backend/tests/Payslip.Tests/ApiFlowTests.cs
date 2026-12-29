@@ -253,6 +253,27 @@ public class ApiFlowTests : IClassFixture<Fixture>
     }
 
     [Fact]
+    public async Task SessionTimeout_RestartDoesNotSignAnyoneOut()
+    {
+        await AdminAfterChange();
+        var a = new Client(fx); var b = new Client(fx);
+        static string Cookie(HttpResponseMessage r) => r.Headers.GetValues("Set-Cookie").Single(x => x.StartsWith("payslip.auth=")).Split(';')[0];
+        var stays = Cookie(await a.Login("admin@x.com", "Admin#5678"));
+        var left = Cookie(await b.Login("admin@x.com", "Admin#5678"));
+        Assert.Equal(HttpStatusCode.OK, (await b.Post("/api/auth/logout")).StatusCode);
+
+        using var restarted = new WebApplicationFactory<Program>();
+        async Task<HttpStatusCode> Get(string cookie)
+        {
+            using var http = restarted.CreateClient(new() { HandleCookies = false });
+            var q = new HttpRequestMessage(HttpMethod.Get, "/api/dashboard"); q.Headers.Add("Cookie", cookie);
+            return (await http.SendAsync(q)).StatusCode;
+        }
+        Assert.Equal(HttpStatusCode.OK, await Get(stays));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Get(left));   // signed out stays signed out
+    }
+
+    [Fact]
     public async Task Signature_RejectsNonImages()
     {
         var a = await AdminAfterChange();

@@ -215,6 +215,11 @@ public class PdfSharpPayslipWriter : IPdfWriter
             {
                 var trial = cur.Length == 0 ? word : cur + " " + word;
                 if (cur.Length > 0 && g.MeasureString(trial, f).Width > width) { lines.Add(cur); cur = word; } else cur = trial;
+                while (cur.Length > 1 && g.MeasureString(cur, f).Width > width)   // a single word wider than the cell is broken
+                {
+                    var n = cur.Length - 1; while (n > 1 && g.MeasureString(cur[..n], f).Width > width) n--;
+                    lines.Add(cur[..n]); cur = cur[n..];
+                }
             }
             if (cur.Length > 0) lines.Add(cur);
             return lines;

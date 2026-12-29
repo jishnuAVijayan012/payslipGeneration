@@ -16,13 +16,14 @@ public class PayslipLayoutTests
     record Box(double X, double Y, double W, double H);          // PDF coordinates: the origin is bottom left
     record Page(double Width, List<Box> Cells, List<Box> Images, List<(double X, double Y)> Texts);
 
-    static Page Draw(string signer = "Meera Nair", string signerDesignation = "HR Manager")
+    static Page Draw(string signer = "Meera Nair", string signerDesignation = "HR Manager", (int W, int H)? signature = null, (int W, int H)? seal = null)
     {
+        var (sig, stamp) = (signature ?? (1000, 100), seal ?? (400, 400));   // a size of 0 means no image
         static byte[] Png(int w, int h) { using var b = new SkiaSharp.SKBitmap(w, h); using var i = SkiaSharp.SKImage.FromBitmap(b); return i.Encode(SkiaSharp.SKEncodedImageFormat.Png, 90).ToArray(); }
         var amounts = Reference.Earnings.Concat(Reference.Deductions).ToDictionary(c => c.Code, _ => 1000m);
         // no employee code: the file is not password protected, so it can be read back. A wide signature is the hardest to fit.
         var bytes = new PdfSharpPayslipWriter().Build(new PayslipData("SEEROO IT SOLUTIONS Pvt. Ltd.", "Cochin", "Sample Employee", "Designer", 9, 2026, amounts, 8000, 8000, 0, "Zero Only",
-            signer, signerDesignation, Png(1000, 100), Png(400, 400)));
+            signer, signerDesignation, sig.W == 0 ? null : Png(sig.W, sig.H), stamp.W == 0 ? null : Png(stamp.W, stamp.H)));
         using var doc = PdfReader.Open(new MemoryStream(bytes), PdfDocumentOpenMode.Import);
         var page = new Page(doc.Pages[0].Width.Point, new(), new(), new());
         double tx = 0, ty = 0; Box? matrix = null;
@@ -67,6 +68,39 @@ public class PayslipLayoutTests
         Assert.All(page.Images.Skip(1), i => Assert.True(Inside(i, company), $"image {i} is outside {company}"));
         var lowest = page.Texts.Min(t => t.Y);
         Assert.True(lowest > row[0].Y, "text is printed below the table");
+    }
+
+    static bool Overlap(Box a, Box b) => a.X < b.X + b.W && b.X < a.X + a.W && a.Y < b.Y + b.H && b.Y < a.Y + a.H;
+
+    [Theory]
+    [InlineData(1000, 400, 800, 400)]     // large signature, wide seal
+    [InlineData(100, 400, 100, 400)]      // tall, narrow images
+    [InlineData(1000, 20, 1000, 20)]      // very flat images
+    [InlineData(0, 0, 400, 400)]          // no signature
+    [InlineData(1000, 100, 0, 0)]         // no seal
+    [InlineData(0, 0, 0, 0)]
+    public void AnyImageShape_StaysInItsCell_WithoutOverlapping(int sw, int sh, int cw, int ch)
+    {
+        var page = Draw(signature: (sw, sh), seal: (cw, ch));
+        var company = page.Cells.OrderBy(c => c.Y).Take(2).MaxBy(c => c.X)!;
+        var images = page.Images.Skip(1).ToList();
+        Assert.Equal((sw == 0 ? 0 : 1) + (cw == 0 ? 0 : 1), images.Count);
+        Assert.All(images, i => Assert.True(Inside(i, company), $"image {i} is outside {company}"));
+        if (images.Count == 2) Assert.False(Overlap(images[0], images[1]), "seal and signature overlap");
+        Assert.All(page.Texts, t => Assert.All(images, i => Assert.False(t.Y > i.Y && t.Y < i.Y + i.H && t.X >= company.X, "text is printed over an image")));
+    }
+
+    [Theory]
+    [InlineData("Venkatanarasimharajuvaripetasubramanianramachandrankrishnamoorthyvenkateswaralu")]   // nowhere to wrap
+    [InlineData("WWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWWW")]
+    public void LongNameWithoutSpaces_StaysInItsCell(string name)
+    {
+        var page = Draw(name, name);
+        var company = page.Cells.OrderBy(c => c.Y).Take(2).MaxBy(c => c.X)!;
+        var split = company.X;
+        // text in the last row starts either at the employee's label (left edge) or inside the company cell
+        Assert.All(page.Texts.Where(t => t.Y < company.Y + company.H), t => Assert.True(t.X >= split || Math.Abs(t.X - page.Cells.Min(c => c.X) - 5) < 1, $"text at {t.X} crosses into the employee cell"));
+        Assert.True(company.Y > 0, "the table runs off the page");
     }
 
     [Fact]

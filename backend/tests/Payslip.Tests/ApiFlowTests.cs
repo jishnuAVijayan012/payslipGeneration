@@ -195,6 +195,11 @@ public class ApiFlowTests : IClassFixture<Fixture>
 
         Assert.Equal(HttpStatusCode.OK, (await u.Post("/api/auth/change-password", new { current = "Temp#1234", @new = "Created#1234" })).StatusCode);
         Assert.True(await PasswordCreated(a, email));
+
+        // an admin reset replaces their password with a temporary one, so it is pending again
+        var id = (await Client.Js(await a.Http.GetAsync("/api/users"))).EnumerateArray().Single(x => x.GetProperty("email").GetString() == email).GetProperty("id").GetInt32();
+        Assert.Equal(HttpStatusCode.OK, (await a.Post($"/api/users/{id}/reset-password", new { })).StatusCode);
+        Assert.False(await PasswordCreated(a, email));
     }
 
     // the Select Employee drop-down reads page after page until it has "total"; this pins that the pages add up to everyone

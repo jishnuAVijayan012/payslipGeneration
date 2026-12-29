@@ -73,7 +73,8 @@ export default function SelectEmployeeStep() {
             const { key, ...rest } = props as typeof props & { key: string };
             return <li key={key} {...rest}>{employeeLabel(o)}</li>;
           }}
-          renderInput={(p) => <TextField {...p} label="Employee" placeholder="Type a name or code" />}
+          // multiline so a long name wraps instead of pushing the code out of sight
+          renderInput={(p) => <TextField {...p} label="Employee" placeholder="Type a name or code" multiline />}
         />
       </Box>
       <Box sx={{ display: 'flex', gap: 1.5, justifyContent: 'space-between' }}>

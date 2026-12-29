@@ -35,6 +35,12 @@ describe('SelectEmployeeStep', () => {
     expect(field()).toHaveValue('Priya Nair · EMP001');
   });
 
+  // jsdom has no layout, so this pins the thing that lets a long label wrap; a single-line input clips the code
+  it('uses a field that can wrap a long name and code', () => {
+    render(page(true));
+    expect(field().tagName).toBe('TEXTAREA');
+  });
+
   it('still searches by name when the selected text is edited', async () => {
     render(page(true));
     await pick();

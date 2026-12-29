@@ -188,7 +188,7 @@ public class PdfSharpPayslipWriter : IPdfWriter
         Center(d.CompanyName, big); y += 17; Center(d.CompanyAddress, small); y += 24;
         Center($"Salary Statement for the Month of {FinancialYearCalc.MonthName(d.Month)} {d.Year}", title); y += 24;
         g.DrawString("Employee Name:", bold, XBrushes.Black, L, y + 10); g.DrawString(d.EmployeeName, reg, XBrushes.Black, L + 82, y + 10); y += 15;
-        g.DrawString("Designation:", bold, XBrushes.Black, L, y + 10); g.DrawString(d.Designation, reg, XBrushes.Black, L + 82, y + 10); y += 22;
+        g.DrawString("Designation:", bold, XBrushes.Black, L, y + 10); g.DrawString(d.Designation, reg, XBrushes.Black, L + g.MeasureString("Designation: ", bold).Width, y + 10); y += 22;   // value one space after the label
         double[] cw = { W * .31, W * .19, W * .31, W * .19 }; double rh = 20; var pen = new XPen(XColors.Black, 0.6);
         void Cell(double x, double w, string s, bool b, bool right, double h = 20, double yy = -1)
         {
@@ -207,34 +207,47 @@ public class PdfSharpPayslipWriter : IPdfWriter
             Row4(a, av, b2, bv, false);
         }
         Row4("Total Earnings", Amt(d.TotalEarnings), "Total Deductions", Amt(d.TotalDeductions), true);
-        {   // net salary in words can be long: wrap it inside the cell and grow the row
-            var netText = $"{Amt(d.Net)} – {d.NetInWords}"; double nw = W - cw[0] - 10; var netLines = new List<string>(); var cur = "";
-            foreach (var word in netText.Split(' '))
+        // long text is wrapped inside its cell
+        List<string> Wrap(string text, XFont f, double width)
+        {
+            var lines = new List<string>(); var cur = "";
+            foreach (var word in text.Split(' '))
             {
                 var trial = cur.Length == 0 ? word : cur + " " + word;
-                if (cur.Length > 0 && g.MeasureString(trial, bold).Width > nw) { netLines.Add(cur); cur = word; } else cur = trial;
+                if (cur.Length > 0 && g.MeasureString(trial, f).Width > width) { lines.Add(cur); cur = word; } else cur = trial;
+                while (cur.Length > 1 && g.MeasureString(cur, f).Width > width)   // a single word wider than the cell is broken
+                {
+                    var n = cur.Length - 1; while (n > 1 && g.MeasureString(cur[..n], f).Width > width) n--;
+                    lines.Add(cur[..n]); cur = cur[n..];
+                }
             }
-            if (cur.Length > 0) netLines.Add(cur);
+            if (cur.Length > 0) lines.Add(cur);
+            return lines;
+        }
+        {   // net salary in words can be long: wrap it inside the cell and grow the row
+            var netLines = Wrap($"{Amt(d.Net)} – {d.NetInWords}", bold, W - cw[0] - 10);
             double nh = Math.Max(24, netLines.Count * 13 + 11);
             Cell(L, cw[0], "Net Salary (₹)", true, false, nh);
             g.DrawRectangle(pen, L + cw[0], y, W - cw[0], nh);
             for (int k = 0; k < netLines.Count; k++) g.DrawString(netLines[k], bold, XBrushes.Black, L + cw[0] + 5, y + 5 + 13 * k + 9.4);
             y += nh;
         }
-        Cell(L, W, "Salary Account Online Transfer", false, false); y += rh + 40;
-        g.DrawString("Signature of the Employee", reg, XBrushes.Black, L, y);
-        void Right(string s, XFont f, double yy) { var w = g.MeasureString(s, f).Width; g.DrawString(s, f, XBrushes.Black, L + W - w, yy); }
-        Right("For Seeroo IT Solutions", reg, y);
-        // signature block: the band between "For Seeroo IT Solutions" and "Authorized Signatory" (y+6 .. y+58). The signature is flush right;
+        Cell(L, W, "Salary Account Online Transfer", false, false); y += rh;
+        // last row of the table: the employee signs on the left; the company seal and signature are on the right, under the Deductions columns
+        double split = L + cw[0] + cw[1], edge = L + W - 5, textW = L + W - split - 10;
+        g.DrawString("Signature of the Employee", reg, XBrushes.Black, L + 5, y + 14);
+        void Right(string s, XFont f, double yy) { var w = g.MeasureString(s, f).Width; g.DrawString(s, f, XBrushes.Black, edge - w, yy); }
+        Right("For Seeroo IT Solutions", reg, y + 14);
+        // signature block: the band between "For Seeroo IT Solutions" and "Authorized Signatory" (y+20 .. y+72). The signature is flush right;
         // the seal sits directly to its left (10 pt gap), both centred in the band.
-        double bandTop = y + 6, bandH = 52, sigLeft = L + W;
+        double bandTop = y + 20, bandH = 52, sigLeft = edge;
         if (d.Signature is { Length: > 0 })
         {
             try
             {
                 using var ms = new MemoryStream(d.Signature); using var sig = XImage.FromStream(ms);
-                double sh = 44, sw = Math.Min(sh * sig.PixelWidth / sig.PixelHeight, 150); sh = sw * sig.PixelHeight / sig.PixelWidth;
-                g.DrawImage(sig, L + W - sw, bandTop + (bandH - sh) / 2, sw, sh); sigLeft = L + W - sw;
+                double sh = 44, sw = Math.Min(sh * sig.PixelWidth / sig.PixelHeight, 140); sh = sw * sig.PixelHeight / sig.PixelWidth;
+                g.DrawImage(sig, edge - sw, bandTop + (bandH - sh) / 2, sw, sh); sigLeft = edge - sw;
             }
             catch { /* unreadable signature: leave the space empty */ }
         }
@@ -249,7 +262,12 @@ public class PdfSharpPayslipWriter : IPdfWriter
             }
             catch { /* unreadable seal: leave the space empty */ }
         }
-        Right("Authorized Signatory", reg, y + 62); Right(d.SignerName, bold, y + 76); Right(d.SignerDesignation, reg, y + 90);
+        double ly = y + 76;
+        Right("Authorized Signatory", reg, ly);
+        foreach (var line in Wrap(d.SignerName, bold, textW)) Right(line, bold, ly += 14);
+        foreach (var line in Wrap(d.SignerDesignation, reg, textW)) Right(line, reg, ly += 14);
+        double signH = ly + 8 - y;
+        g.DrawRectangle(pen, L, y, split - L, signH); g.DrawRectangle(pen, split, y, L + W - split, signH);
         // The PDF opens only with the employee's password (first 4 letters of the name + employee code, in capitals). Printing stays allowed.
         if (!string.IsNullOrWhiteSpace(d.EmployeeCode))
         {

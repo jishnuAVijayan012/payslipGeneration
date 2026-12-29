@@ -73,8 +73,8 @@ export default function SelectEmployeeStep() {
             const { key, ...rest } = props as typeof props & { key: string };
             return <li key={key} {...rest}>{employeeLabel(o)}</li>;
           }}
-          // multiline so a long name wraps instead of pushing the code out of sight
-          renderInput={(p) => <TextField {...p} label="Employee" placeholder="Type a name or code" multiline />}
+          // multiline so a long name wraps instead of pushing the code out of sight; Enter must not add a line break, which would drop the selection
+          renderInput={(p) => <TextField {...p} label="Employee" placeholder="Type a name or code" multiline onKeyDown={(e) => { if (e.key === 'Enter') e.preventDefault(); }} />}
         />
       </Box>
       <Box sx={{ display: 'flex', gap: 1.5, justifyContent: 'space-between' }}>

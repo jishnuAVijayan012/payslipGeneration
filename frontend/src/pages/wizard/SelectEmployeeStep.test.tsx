@@ -41,6 +41,22 @@ describe('SelectEmployeeStep', () => {
     expect(field().tagName).toBe('TEXTAREA');
   });
 
+  it('keeps the selection when Enter is pressed in the field', async () => {
+    render(page(true));
+    await pick();
+    await userEvent.keyboard('{Enter}');   // focus stays in the field and the list is closed after a pick
+    expect(field()).toHaveValue('Priya Nair · EMP001');
+    expect(screen.getByRole('button', { name: 'Next: view details' })).toBeEnabled();
+  });
+
+  it('selects with the keyboard', async () => {
+    render(page(true));
+    await userEvent.click(field());
+    await screen.findByRole('option');
+    await userEvent.keyboard('{ArrowDown}{Enter}');
+    expect(field()).toHaveValue('Priya Nair · EMP001');
+  });
+
   it('still searches by name when the selected text is edited', async () => {
     render(page(true));
     await pick();

@@ -22,6 +22,9 @@ public sealed class SessionStore
     public void Touch(string sid, DateTime at) { items[sid] = at; Save(at); }
     public void Remove(string sid) { if (items.TryRemove(sid, out _)) Save(DateTime.MinValue); }
 
+    /// <summary>Signs a user out everywhere. A session id starts with its user id.</summary>
+    public void RemoveAll(int userId) { foreach (var sid in items.Keys.Where(k => k.StartsWith($"{userId}."))) Remove(sid); }
+
     void Save(DateTime now)
     {
         lock (gate)

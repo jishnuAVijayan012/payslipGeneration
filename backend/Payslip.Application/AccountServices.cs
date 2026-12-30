@@ -207,7 +207,7 @@ public class AuthService
         return token;
     }
 
-    public async Task ResetAsync(ResetRequest r)
+    public async Task<int> ResetAsync(ResetRequest r)
     {
         var email = Norm(r.Email); var u = await db.Users.FirstOrDefaultAsync(x => x.Email == email);
         var pr = u == null ? null : await db.PasswordResets.Where(p => p.UserId == u.UserId && p.UsedAt == null && p.VerifiedAt != null).OrderByDescending(p => p.ResetId).FirstOrDefaultAsync();
@@ -216,6 +216,7 @@ public class AuthService
         u!.PasswordHash = hasher.Hash(r.Password!); u.MustChangePassword = false; u.FailedLoginCount = 0; u.LockedUntil = null; u.UpdatedAt = clock.UtcNow;
         foreach (var p in await db.PasswordResets.Where(p => p.UserId == u.UserId && p.UsedAt == null).ToListAsync()) p.UsedAt = clock.UtcNow;   // earlier OTPs cancelled
         log.Add(new RequestContext(u.UserId, u.Email, "", null, u.Role), LogActions.PasswordReset); await db.SaveChangesAsync();
+        return u.UserId;
     }
 }
 

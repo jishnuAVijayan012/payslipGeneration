@@ -1,15 +1,12 @@
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { Alert, Box, Button, Card, Typography } from '@mui/material';
 import { PasswordField, errorText } from '../components/common';
-import { auth } from '../api';
 import { useAuth } from '../auth/AuthContext';
 import { checkPassword, PASSWORD_RULE } from '../lib/password';
 
 /** Forced screen: the user must set a new password before anything else. */
 export default function ChangePasswordPage() {
-  const { reload, logout } = useAuth();
-  const navigate = useNavigate();
+  const { changePassword, logout } = useAuth();
   const [hideNote, setHideNote] = useState(false);
   const [current, setCurrent] = useState('');
   const [pw, setPw] = useState('');
@@ -22,9 +19,7 @@ export default function ChangePasswordPage() {
     setBusy(true);
     setError(null);
     try {
-      await auth.changePassword(current, pw);
-      await reload();
-      navigate('/dashboard', { replace: true });
+      await changePassword(current, pw);
     } catch (e) {
       setError(errorText(e));
     } finally {

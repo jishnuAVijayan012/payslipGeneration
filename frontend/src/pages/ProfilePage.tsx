@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { Alert, Avatar, Box, Button, Card, Chip, Typography, TextField } from '@mui/material';
 import { initials } from '../components/AppShell';
-import { auth, profile } from '../api';
+import { profile } from '../api';
 import { useAuth } from '../auth/AuthContext';
 import { PageHeader, PasswordField, SuccessAlert, errorText } from '../components/common';
 import { checkPassword, PASSWORD_RULE } from '../lib/password';
@@ -28,7 +28,7 @@ export async function checkSignatureFile(file: File): Promise<string | null> {
 }
 
 export default function ProfilePage() {
-  const { user, setUser } = useAuth();
+  const { user, setUser, changePassword } = useAuth();
   const fileRef = useRef<HTMLInputElement>(null);
   const [bust, setBust] = useState(() => Date.now());
   const [sigError, setSigError] = useState<string | null>(null);
@@ -40,7 +40,6 @@ export default function ProfilePage() {
   const [pw, setPw] = useState('');
   const [pw2, setPw2] = useState('');
   const [pwError, setPwError] = useState<string | null>(null);
-  const [pwOk, setPwOk] = useState<string | null>(null);
   const [pwBusy, setPwBusy] = useState(false);
 
   const [editing, setEditing] = useState(false);
@@ -94,11 +93,8 @@ export default function ProfilePage() {
   const savePw = async () => {
     setPwBusy(true);
     setPwError(null);
-    setPwOk(null);
     try {
-      await auth.changePassword(current, pw);
-      setCurrent(''); setPw(''); setPw2('');
-      setPwOk('Password changed.');
+      await changePassword(current, pw);
     } catch (e) {
       setPwError(errorText(e));
     } finally {
@@ -167,7 +163,6 @@ export default function ProfilePage() {
         <Typography variant="h2" sx={{ mb: 2 }}>Change password</Typography>
         <Box component="form" onSubmit={(e) => { e.preventDefault(); void savePw(); }} sx={{ display: 'flex', flexDirection: 'column', gap: 2, maxWidth: 420 }}>
           {pwError && <Alert severity="error" role="alert">{pwError}</Alert>}
-          {pwOk && <SuccessAlert text={pwOk} onClose={() => setPwOk(null)} />}
           <PasswordField label="Current password" autoComplete="current-password" value={current} onChange={(e) => setCurrent(e.target.value)} />
           <PasswordField label="New password" autoComplete="new-password" value={pw} onChange={(e) => setPw(e.target.value)} helperText={PASSWORD_RULE} />
           <PasswordField

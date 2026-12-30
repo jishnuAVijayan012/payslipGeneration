@@ -10,6 +10,8 @@ interface AuthState {
   notice: string | null;
   login: (email: string, password: string) => Promise<User>;
   logout: () => Promise<void>;
+  /** The server ends the session with the change, so the user goes back to the login page. */
+  changePassword: (current: string, next: string) => Promise<void>;
   setUser: (u: User | null) => void;
   reload: () => Promise<void>;
   clearNotice: () => void;
@@ -72,6 +74,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const changePassword = useCallback(async (current: string, next: string) => {
+    await auth.changePassword(current, next);
+    setNotice('Password changed. Log in with your new password.');
+    setUser(null);
+  }, []);
+
   const reload = useCallback(async () => {
     try {
       setUser(await auth.me());
@@ -83,8 +91,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const clearNotice = useCallback(() => setNotice(null), []);
 
   const value = useMemo(
-    () => ({ user, loading, notice, login, logout, setUser, reload, clearNotice }),
-    [user, loading, notice, login, logout, reload, clearNotice],
+    () => ({ user, loading, notice, login, logout, changePassword, setUser, reload, clearNotice }),
+    [user, loading, notice, login, logout, changePassword, reload, clearNotice],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

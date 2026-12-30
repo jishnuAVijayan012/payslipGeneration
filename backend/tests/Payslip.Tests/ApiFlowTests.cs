@@ -493,6 +493,26 @@ public class ApiFlowTests : IClassFixture<Fixture>
         Assert.Equal(HttpStatusCode.OK, (await new Client(fx).Login($"boss{key}@x.com", "Adm#56789")).StatusCode);
     }
 
+    [Fact]
+    public async Task InactiveUser_IsToldTheAccountIsDisabled()
+    {
+        var admin = await AdminAfterChange();
+        var key = Guid.NewGuid().ToString("N")[..8]; var email = $"off{key}@x.com";
+        var created = await admin.Post("/api/users", new { fullName = "Off User", employeeCode = $"F{key}", email, role = "HR", designation = "Officer", password = "Temp#1234" }); Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        int id = (await Client.Js(created)).GetProperty("id").GetInt32();
+        Assert.Equal(HttpStatusCode.OK, (await admin.Post($"/api/users/{id}/active", new { active = false })).StatusCode);
+        var u = new Client(fx);
+        async Task<(HttpStatusCode, string?)> Try(string password) { var r = await u.Login(email, password); return (r.StatusCode, r.IsSuccessStatusCode ? null : (await Client.Js(r)).GetProperty("error").GetString()); }
+
+        // more than five tries: the right password of a disabled account does not count towards the lock
+        for (int i = 0; i < 6; i++) Assert.Equal((HttpStatusCode.Forbidden, "User is currently disabled. Please contact the administrator."), await Try("Temp#1234"));
+        // a wrong password says nothing about the account
+        Assert.Equal((HttpStatusCode.Unauthorized, "Email or password is incorrect."), await Try("Wrong#1234"));
+
+        Assert.Equal(HttpStatusCode.OK, (await admin.Post($"/api/users/{id}/active", new { active = true })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await u.Login(email, "Temp#1234")).StatusCode);
+    }
+
     static byte[] TestPng() { using var bmp = new SkiaSharp.SKBitmap(40, 40); using var img = SkiaSharp.SKImage.FromBitmap(bmp); return img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray(); }
 
     /// <summary>Generation needs both images, for every role. "Lost" means the database still names a file that is no longer on disk.</summary>

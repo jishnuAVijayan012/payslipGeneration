@@ -4,6 +4,7 @@ import { Alert, Box, Button, Link, TextField, Typography } from '@mui/material';
 import AuthLayout, { AuthField } from './AuthLayout';
 import { PasswordField, errorText } from '../components/common';
 import { auth } from '../api';
+import { useAuth } from '../auth/AuthContext';
 import { checkPassword, isValidEmail, PASSWORD_RULE } from '../lib/password';
 
 const RESEND_SECONDS = 60;
@@ -52,6 +53,7 @@ export function OtpBoxes({ value, onChange }: { value: string; onChange: (v: str
 
 export default function ForgotPage() {
   const navigate = useNavigate();
+  const { resetPassword } = useAuth();
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [email, setEmail] = useState('');
   const [otp, setOtp] = useState('');
@@ -100,7 +102,7 @@ export default function ForgotPage() {
 
   const save = () =>
     run(async () => {
-      await auth.reset(email.trim(), token, pw);
+      await resetPassword(email.trim(), token, pw, 'Password reset successfully. Log in with your new password.');
       navigate('/login', { replace: true });
     });
 

@@ -3,12 +3,13 @@ import { Link as RouterLink, useNavigate, useSearchParams } from 'react-router-d
 import { Alert, Box, Button, Link } from '@mui/material';
 import AuthLayout from './AuthLayout';
 import { PasswordField, errorText } from '../components/common';
-import { auth } from '../api';
+import { useAuth } from '../auth/AuthContext';
 import { checkPassword, PASSWORD_RULE } from '../lib/password';
 
 /** Opened from the link in the welcome email: the user chooses a password straight away (no OTP step). */
 export default function SetPasswordPage() {
   const navigate = useNavigate();
+  const { resetPassword } = useAuth();
   const [params] = useSearchParams();
   const email = params.get('email') ?? '';
   const token = params.get('token') ?? '';
@@ -21,7 +22,7 @@ export default function SetPasswordPage() {
     setBusy(true);
     setError(null);
     try {
-      await auth.reset(email, token, pw);
+      await resetPassword(email, token, pw, 'Password created successfully. Log in with your new password.');
       navigate('/login', { replace: true });
     } catch (e) {
       setError(errorText(e));

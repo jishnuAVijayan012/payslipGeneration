@@ -39,8 +39,9 @@ export interface ProfileUpdate {
   mobile: string;
   department: string;
   city: string;
-  /** Only read by the server for an Administrator whose code is still empty. */
+  /** Employee code and email are only read by the server for an Administrator. */
   employeeCode?: string;
+  email?: string;
 }
 
 export interface Message {
@@ -115,6 +116,7 @@ export interface NewUserRequest extends UserDetails {
 
 export interface UpdateUserRequest extends UserDetails {
   fullName: string;
+  email?: string;
   role: Role;
   designation: string;
 }

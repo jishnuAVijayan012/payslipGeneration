@@ -448,7 +448,7 @@ public class ApiFlowTests : IClassFixture<Fixture>
     [Theory]
     [InlineData("HR")]
     [InlineData("Accountant")]
-    public async Task UserDetails_CanOnlyBeEditedByTheAdministrator(string role)
+    public async Task HrAndAccountant_CanChangeTheirName_ButNotDesignationEmailOrEmployeeCode(string role)
     {
         var admin = await AdminAfterChange();
         var key = Guid.NewGuid().ToString("N")[..8]; var email = $"ro{key}@x.com";
@@ -459,10 +459,38 @@ public class ApiFlowTests : IClassFixture<Fixture>
         Assert.Equal(HttpStatusCode.OK, (await u.ChangePassword(email, "Temp#1234", "Read#56789")).StatusCode);
 
         var own = new { fullName = "Changed", designation = "Director", email = "other@x.com", mobile = "", department = "", city = "", employeeCode = "X1" };
-        Assert.Equal(HttpStatusCode.Forbidden, (await u.Put("/api/profile", own)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await u.Put("/api/profile", own)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await u.Put($"/api/users/{id}", new { fullName = "Changed", role = "Admin", designation = "Director", employeeCode = "X1" })).StatusCode);
         var me = await u.Http.GetFromJsonAsync<JsonElement>("/api/profile");
-        Assert.Equal(("Read Only", "Officer", email), (me.GetProperty("fullName").GetString(), me.GetProperty("designation").GetString(), me.GetProperty("email").GetString()));
+        Assert.Equal(("Changed", "Officer", email, $"R{key}"), (me.GetProperty("fullName").GetString(), me.GetProperty("designation").GetString(), me.GetProperty("email").GetString(), me.GetProperty("employeeCode").GetString()));
+    }
+
+    [Fact]
+    public async Task Admin_CanChangeEmails_TheirOwnAndOtherUsers()
+    {
+        var admin = await AdminAfterChange();
+        var key = Guid.NewGuid().ToString("N")[..8];
+        async Task<int> Create(string email, string role, string code) { var r = await admin.Post("/api/users", new { fullName = "Mail User", employeeCode = code, email, role, designation = "Officer", password = "Temp#1234" }); Assert.Equal(HttpStatusCode.OK, r.StatusCode); return (await Client.Js(r)).GetProperty("id").GetInt32(); }
+        int hr = await Create($"hr{key}@x.com", "HR", $"H{key}"); await Create($"ad{key}@x.com", "Admin", $"A{key}");
+        object User(string? email) => new { fullName = "Mail User", role = "HR", designation = "Officer", employeeCode = $"H{key}", email };
+
+        // another user's email, on Edit user
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.Put($"/api/users/{hr}", User("not-an-email"))).StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await admin.Put($"/api/users/{hr}", User($"AD{key}@x.com"))).StatusCode);   // taken
+        var changed = await Client.Js(await admin.Put($"/api/users/{hr}", User($" New{key}@X.com "))); Assert.Equal($"new{key}@x.com", changed.GetProperty("email").GetString());
+        var kept = await Client.Js(await admin.Put($"/api/users/{hr}", User(null))); Assert.Equal($"new{key}@x.com", kept.GetProperty("email").GetString());   // not sent: unchanged
+        var u = new Client(fx);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await u.Login($"hr{key}@x.com", "Temp#1234")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await u.Login($"new{key}@x.com", "Temp#1234")).StatusCode);
+
+        // an administrator's own email, on Profile
+        var me = new Client(fx);
+        Assert.Equal(HttpStatusCode.OK, (await me.Login($"ad{key}@x.com", "Temp#1234")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await me.ChangePassword($"ad{key}@x.com", "Temp#1234", "Adm#56789")).StatusCode);
+        object Own(string email) => new { fullName = "Mail User", designation = "Officer", mobile = "", department = "", city = "", employeeCode = $"A{key}", email };
+        Assert.Equal(HttpStatusCode.BadRequest, (await me.Put("/api/profile", Own($"new{key}@x.com"))).StatusCode);   // taken
+        var own = await Client.Js(await me.Put("/api/profile", Own($"boss{key}@x.com"))); Assert.Equal($"boss{key}@x.com", own.GetProperty("email").GetString());
+        Assert.Equal(HttpStatusCode.OK, (await new Client(fx).Login($"boss{key}@x.com", "Adm#56789")).StatusCode);
     }
 
     static byte[] TestPng() { using var bmp = new SkiaSharp.SKBitmap(40, 40); using var img = SkiaSharp.SKImage.FromBitmap(bmp); return img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray(); }
@@ -530,14 +558,14 @@ public class ApiFlowTests : IClassFixture<Fixture>
         => Assert.Equal(expected, Payslip.Domain.PayslipPassword.For(name, code));
 
     [Fact]
-    public async Task AdminEmployeeCode_CanBeEnteredOnceWhileEmpty()
+    public async Task AdminEmployeeCode_CanBeEnteredAndChanged()
     {
         var a = await AdminAfterChange();
         object Body(string code) => new { fullName = "Administrator", designation = "Administrator", mobile = "", department = "", city = "", employeeCode = code };
         var first = await (await a.Put("/api/profile", Body("ADM-001"))).Content.ReadFromJsonAsync<JsonElement>();
         Assert.Equal("ADM-001", first.GetProperty("employeeCode").GetString());
         var second = await (await a.Put("/api/profile", Body("OTHER-9"))).Content.ReadFromJsonAsync<JsonElement>();
-        Assert.Equal("ADM-001", second.GetProperty("employeeCode").GetString());   // once set it is read-only
+        Assert.Equal("OTHER-9", second.GetProperty("employeeCode").GetString());
     }
 
     [Fact]

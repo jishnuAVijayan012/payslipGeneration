@@ -31,15 +31,15 @@ export default function UserFormPage() {
   }, [id, isNew]);
 
   const set = (k: keyof F) => (e: { target: { value: string } }) => setF({ ...f, [k]: e.target.value });
-  const emailBad = isNew && f.email.length > 0 && !isValidEmail(f.email);
-  const valid = f.fullName.trim() && f.employeeCode.trim() && f.designation.trim() && (!isNew || isValidEmail(f.email));
+  const emailBad = f.email.length > 0 && !isValidEmail(f.email);
+  const valid = f.fullName.trim() && f.employeeCode.trim() && f.designation.trim() && isValidEmail(f.email);
 
   const submit = async () => {
     setBusy(true); setError(null);
-    const common = { fullName: f.fullName.trim(), role: f.role, designation: f.designation.trim(), employeeCode: f.employeeCode.trim() };
+    const common = { fullName: f.fullName.trim(), role: f.role, designation: f.designation.trim(), employeeCode: f.employeeCode.trim(), email: f.email.trim() };
     try {
       if (isNew) {
-        const u = await api.create({ ...common, email: f.email.trim(), active: f.active });
+        const u = await api.create({ ...common, active: f.active });
         navigate('/users', { state: { flash: u.welcomeMailSent === false ? 'User created, but no welcome email was sent because Email settings are not configured. Set them up in Settings, then ask the user to use Forgot password.' : `User created. A welcome email with a Create password link is being sent to ${u.email}.` } });
         return;
       }
@@ -51,15 +51,15 @@ export default function UserFormPage() {
   return (
     <>
       <PageHeader title={isNew ? 'Add new user' : 'Edit user'}
-        // subtitle={isNew ? 'No password is set here. The user opens the sign-in page and chooses Forgot password to create one.' : 'The email cannot be changed.'} />
-        subtitle={isNew ? ' ' : 'The email cannot be changed.'} />
+        // subtitle={isNew ? 'No password is set here. The user opens the sign-in page and chooses Forgot password to create one.' : 'The user signs in with the email.'} />
+        subtitle={isNew ? ' ' : 'The user signs in with the email.'} />
       
       <Card component="form" onSubmit={(e) => { e.preventDefault(); void submit(); }} noValidate sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 3 }}>
         {error && <Alert severity="error" role="alert">{error}</Alert>}
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,1fr)', lg: `repeat(${ROLES_ENABLED ? 5 : 4},1fr)` }, gap: '18px 20px', alignItems: 'start' }}>
           <TextField label="Full name" value={f.fullName} onChange={set('fullName')} required autoFocus />
           <TextField label="Employee code" value={f.employeeCode} onChange={set('employeeCode')} required />
-          <TextField label="Work email" type="email" value={f.email} onChange={set('email')} disabled={!isNew} error={emailBad} helperText={emailBad ? 'Enter a valid email address.' : ' '} required />
+          <TextField label="Work email" type="email" value={f.email} onChange={set('email')} error={emailBad} helperText={emailBad ? 'Enter a valid email address.' : ' '} required />
           <TextField label="Designation" value={f.designation} onChange={set('designation')} required />
           {ROLES_ENABLED && (
             <TextField select label="Role" value={f.role} onChange={set('role')}>

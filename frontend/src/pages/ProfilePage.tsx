@@ -4,7 +4,7 @@ import { initials } from '../components/AppShell';
 import { profile } from '../api';
 import { useAuth } from '../auth/AuthContext';
 import { PageHeader, PasswordField, SuccessAlert, errorText } from '../components/common';
-import { checkPassword, PASSWORD_RULE } from '../lib/password';
+import { checkPassword, isValidEmail, PASSWORD_RULE } from '../lib/password';
 import { tokens } from '../theme';
 
 const MAX_BYTES = 1024 * 1024;
@@ -43,26 +43,25 @@ export default function ProfilePage() {
   const [pwBusy, setPwBusy] = useState(false);
 
   const [editing, setEditing] = useState(false);
-  const [d, setD] = useState({ fullName: '', designation: '', employeeCode: '' });
+  const [d, setD] = useState({ fullName: '', designation: '', employeeCode: '', email: '' });
   const [detError, setDetError] = useState<string | null>(null);
   const [detOk, setDetOk] = useState<string | null>(null);
   const [detBusy, setDetBusy] = useState(false);
 
   if (!user) return null;
 
-  /** Only the Administrator changes user details; HR and Accountant see them read-only. */
+  /** HR and Accountant change their name only; Email, Designation and Employee code are for the Administrator. */
   const isAdmin = user.role === 'Admin';
-  /** The Administrator may fill in their own Employee code while it is empty; after that it is read-only for everybody. */
-  const canSetCode = isAdmin && !user.employeeCode;
+  const adminEditing = editing && isAdmin;
 
   const startEdit = () => {
-    setD({ fullName: user.fullName, designation: user.designation, employeeCode: '' });
+    setD({ fullName: user.fullName, designation: user.designation, employeeCode: user.employeeCode ?? '', email: user.email });
     setDetError(null); setDetOk(null); setEditing(true);
   };
   const saveDetails = async () => {
     setDetBusy(true); setDetError(null); setDetOk(null);
     try {
-      setUser(await profile.update({ ...d, employeeCode: canSetCode ? d.employeeCode.trim() : undefined, fullName: d.fullName.trim(), designation: d.designation.trim(), mobile: user.mobile ?? '', department: user.department ?? '', city: user.city ?? '' }));
+      setUser(await profile.update({ ...d, employeeCode: isAdmin ? d.employeeCode.trim() : undefined, email: isAdmin ? d.email.trim() : undefined, fullName: d.fullName.trim(), designation: d.designation.trim(), mobile: user.mobile ?? '', department: user.department ?? '', city: user.city ?? '' }));
       setEditing(false); setDetOk('Profile saved.');
     } catch (e) { setDetError(errorText(e)); } finally { setDetBusy(false); }
   };
@@ -108,7 +107,7 @@ export default function ProfilePage() {
 
   return (
     <>
-      <PageHeader title="Profile" subtitle={editing ? 'Editing. Save when done.' : isAdmin ? 'Your details. Press Edit profile to change them.' : 'Your details.'} />
+      <PageHeader title="Profile" subtitle={editing ? 'Editing. Save when done.' : 'Your details. Press Edit profile to change them.'} />
       <Card component="form" onSubmit={(e) => { e.preventDefault(); void saveDetails(); }} noValidate sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2.5 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
           <Avatar sx={{ width: 72, height: 72, bgcolor: tokens.brand, fontSize: 26, fontWeight: 700 }}>{initials(user.fullName)}</Avatar>
@@ -122,19 +121,18 @@ export default function ProfilePage() {
         <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2,1fr)', lg: 'repeat(4,1fr)' }, gap: '18px 20px' }}>
           <TextField label="Full name" value={editing ? d.fullName : user.fullName} onChange={(e) => setD({ ...d, fullName: e.target.value })} slotProps={{ input: { readOnly: !editing } }} />
           <TextField
-            label="Employee code" value={editing && canSetCode ? d.employeeCode : (user.employeeCode ?? '')}
+            label="Employee code" value={adminEditing ? d.employeeCode : (user.employeeCode ?? '')}
             onChange={(e) => setD({ ...d, employeeCode: e.target.value })}
-            slotProps={{ input: { readOnly: !(editing && canSetCode) } }}
-            helperText={canSetCode ? (editing ? 'Not set yet. Enter it once; it cannot be changed afterwards.' : 'Not set yet. Press Edit profile to enter it.') : undefined}
+            slotProps={{ input: { readOnly: !adminEditing } }}
           />
-          <TextField label="Email" value={user.email} slotProps={{ input: { readOnly: true } }} />
-          <TextField label="Designation" value={editing ? d.designation : user.designation} onChange={(e) => setD({ ...d, designation: e.target.value })} slotProps={{ input: { readOnly: !editing } }} />
+          <TextField label="Email" type="email" value={adminEditing ? d.email : user.email} onChange={(e) => setD({ ...d, email: e.target.value })} slotProps={{ input: { readOnly: !adminEditing } }} />
+          <TextField label="Designation" value={adminEditing ? d.designation : user.designation} onChange={(e) => setD({ ...d, designation: e.target.value })} slotProps={{ input: { readOnly: !adminEditing } }} />
         </Box>
-        <Typography variant="body2" sx={{ color: tokens.muted }}>{isAdmin ? 'Employee code and email are read-only. You can enter your own Employee code once, if it is empty.' : 'Your details are read-only. Ask the administrator to change them.'}</Typography>
+        <Typography variant="body2" sx={{ color: tokens.muted }}>{isAdmin ? 'You sign in with this email.' : 'Employee code, email and designation are set by the administrator and are read-only.'}</Typography>
         <Box sx={{ display: 'flex', gap: 1.5, justifyContent: 'flex-end' }}>
-          {isAdmin && !editing && <Button variant="contained" onClick={startEdit}>Edit profile</Button>}
+          {!editing && <Button variant="contained" onClick={startEdit}>Edit profile</Button>}
           {editing && <Button variant="outlined" onClick={() => setEditing(false)} disabled={detBusy}>Cancel</Button>}
-          {editing && <Button type="submit" variant="contained" disabled={detBusy || !d.fullName.trim() || !d.designation.trim()}>Save profile</Button>}
+          {editing && <Button type="submit" variant="contained" disabled={detBusy || !d.fullName.trim() || !d.designation.trim() || (isAdmin && !isValidEmail(d.email))}>Save profile</Button>}
         </Box>
       </Card>
 

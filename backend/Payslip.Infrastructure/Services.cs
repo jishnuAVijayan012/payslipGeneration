@@ -188,6 +188,7 @@ public class PdfSharpPayslipWriter : IPdfWriter
         Center(d.CompanyName, big); y += 17; Center(d.CompanyAddress, small); y += 24;
         Center($"Salary Statement for the Month of {FinancialYearCalc.MonthName(d.Month)} {d.Year}", title); y += 24;
         g.DrawString("Employee Name:", bold, XBrushes.Black, L, y + 10); g.DrawString(d.EmployeeName, reg, XBrushes.Black, L + 82, y + 10); y += 15;
+        if (!string.IsNullOrWhiteSpace(d.EmployeeCode)) { g.DrawString("Employee Code:", bold, XBrushes.Black, L, y + 10); g.DrawString(d.EmployeeCode, reg, XBrushes.Black, L + g.MeasureString("Employee Code: ", bold).Width, y + 10); y += 15; }
         g.DrawString("Designation:", bold, XBrushes.Black, L, y + 10); g.DrawString(d.Designation, reg, XBrushes.Black, L + g.MeasureString("Designation: ", bold).Width, y + 10); y += 22;   // value one space after the label
         double[] cw = { W * .31, W * .19, W * .31, W * .19 }; double rh = 20; var pen = new XPen(XColors.Black, 0.6);
         void Cell(double x, double w, string s, bool b, bool right, double h = 20, double yy = -1)

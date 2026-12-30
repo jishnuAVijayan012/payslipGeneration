@@ -16,15 +16,15 @@ public class PayslipLayoutTests
     record Box(double X, double Y, double W, double H);          // PDF coordinates: the origin is bottom left
     record Page(double Width, List<Box> Cells, List<Box> Images, List<(double X, double Y)> Texts);
 
-    static Page Draw(string signer = "Meera Nair", string signerDesignation = "HR Manager", (int W, int H)? signature = null, (int W, int H)? seal = null, decimal net = 0)
+    static Page Draw(string signer = "Meera Nair", string signerDesignation = "HR Manager", (int W, int H)? signature = null, (int W, int H)? seal = null, decimal net = 0, string code = "")
     {
         var (sig, stamp) = (signature ?? (1000, 100), seal ?? (400, 400));   // a size of 0 means no image
         static byte[] Png(int w, int h) { using var b = new SkiaSharp.SKBitmap(w, h); using var i = SkiaSharp.SKImage.FromBitmap(b); return i.Encode(SkiaSharp.SKEncodedImageFormat.Png, 90).ToArray(); }
         var amounts = Reference.Earnings.Concat(Reference.Deductions).ToDictionary(c => c.Code, _ => 1000m);
-        // no employee code: the file is not password protected, so it can be read back. A wide signature is the hardest to fit.
+        // without an employee code the file is not password protected; with one it is opened with that password. A wide signature is the hardest to fit.
         var bytes = new PdfSharpPayslipWriter().Build(new PayslipData("SEEROO IT SOLUTIONS Pvt. Ltd.", "Cochin", "Sample Employee", "Designer", 9, 2026, amounts, 8000, 8000, net, AmountInWords.Convert(net),
-            signer, signerDesignation, sig.W == 0 ? null : Png(sig.W, sig.H), stamp.W == 0 ? null : Png(stamp.W, stamp.H)));
-        using var doc = PdfReader.Open(new MemoryStream(bytes), PdfDocumentOpenMode.Import);
+            signer, signerDesignation, sig.W == 0 ? null : Png(sig.W, sig.H), stamp.W == 0 ? null : Png(stamp.W, stamp.H), code));
+        using var doc = code.Length == 0 ? PdfReader.Open(new MemoryStream(bytes), PdfDocumentOpenMode.Import) : PdfReader.Open(new MemoryStream(bytes), PayslipPassword.For("Sample Employee", code), PdfDocumentOpenMode.Import);
         var page = new Page(doc.Pages[0].Width.Point, new(), new(), new());
         double tx = 0, ty = 0; Box? matrix = null;
         foreach (var op in ContentReader.ReadContent(doc.Pages[0]).OfType<COperator>())
@@ -111,6 +111,23 @@ public class PayslipLayoutTests
         // text in the last row starts either at the employee's label (left edge) or inside the company cell
         Assert.All(page.Texts.Where(t => t.Y < company.Y + company.H), t => Assert.True(t.X >= split || Math.Abs(t.X - page.Cells.Min(c => c.X) - 5) < 1, $"text at {t.X} crosses into the employee cell"));
         Assert.True(company.Y > 0, "the table runs off the page");
+    }
+
+    [Fact]
+    public void EmployeeCode_IsPrinted_BetweenTheNameAndTheDesignation()
+    {
+        var (without, page) = (Draw(), Draw(code: "SR0195"));
+        Assert.Equal(without.Texts.Count + 2, page.Texts.Count);   // the label and the code
+        var (name, label, value, designation) = (page.Texts[3], page.Texts[5], page.Texts[6], page.Texts[7]);
+        Assert.True(name.Y > label.Y && label.Y > designation.Y, "the code is not between the name and the designation");
+        Assert.Equal(name.X, label.X, 1);
+        using var doc = new PdfSharp.Pdf.PdfDocument();
+        using var g = XGraphics.FromPdfPage(doc.AddPage());
+        var expected = g.MeasureString("Employee Code: ", new XFont("NotoSans", 9.5, XFontStyleEx.Bold)).Width;
+        Assert.Equal(label.Y, value.Y, 1);
+        Assert.InRange(value.X - label.X, expected - 1, expected + 1);
+        Assert.True(page.Texts.Min(t => t.Y) > page.Cells.Min(c => c.Y), "the longer page pushes text below the table");
+        Assert.True(page.Cells.Min(c => c.Y) > 0, "the table runs off the page");
     }
 
     [Fact]

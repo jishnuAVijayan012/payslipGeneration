@@ -99,7 +99,7 @@ public class ImportService
         var stored = (await db.SalaryMonths.Select(s => new { s.EmployeeId, s.PeriodYear, s.PeriodMonth }).ToListAsync()).Select(s => (s.EmployeeId, s.PeriodYear, s.PeriodMonth)).ToHashSet();
         var years = await db.FinancialYears.ToDictionaryAsync(y => y.Label);
         var comps = await db.SalaryComponents.ToDictionaryAsync(c => c.Code);
-        int newEmps = 0, newMonths = 0, already = 0; var reads = new List<SheetRead>(); int skippedInfo = 0;
+        int newEmps = 0, newMonths = 0, already = 0; var monthsWithNewRecords = new HashSet<(int, int)>(); var reads = new List<SheetRead>(); int skippedInfo = 0;
         foreach (var ps in parsed)
         {
             var label = FinancialYearCalc.Label(ps.Year, ps.Month);
@@ -113,14 +113,15 @@ public class ImportService
                 var (te, td, net) = SalaryCalculator.Totals(r.Amounts);
                 var sm = new SalaryMonth { EmployeeId = emp.EmployeeId, FinancialYearId = fy.FinancialYearId, PeriodYear = ps.Year, PeriodMonth = ps.Month, ImportBatchId = batch.ImportBatchId, FullNameSnapshot = emp.FullName, DesignationSnapshot = r.Designation, TotalEarnings = te, TotalDeductions = td, NetSalary = net };
                 foreach (var c in Reference.Components) sm.Lines.Add(new SalaryLine { ComponentId = comps[c.Code].ComponentId, Amount = r.Amounts[c.Code] });
-                db.SalaryMonths.Add(sm); stored.Add((emp.EmployeeId, ps.Year, ps.Month)); newMonths++;
+                db.SalaryMonths.Add(sm); stored.Add((emp.EmployeeId, ps.Year, ps.Month)); newMonths++; monthsWithNewRecords.Add((ps.Year, ps.Month));
             }
             reads.Add(new SheetRead(ps.Name, ps.Rows.Count));
             await db.SaveChangesAsync();
         }
         if (skippedInfo > 50) Info($"{skippedInfo - 50} more rows already existed and were not changed.");
         batch.EmployeesAdded = newEmps; batch.MonthsAdded = newMonths; batch.RowsAlreadyStored = already;
-        log.Add(ctx, LogActions.Upload, details: $"{batch.FileName}: sheets read {parsed.Count}, skipped {skipped.Count}; employees added {newEmps}; months added {newMonths}; rows already stored {already}; errors 0");
+        // newMonths counts salary records (one per employee per month); the log shows the calendar months and the records separately
+        log.Add(ctx, LogActions.Upload, details: $"{batch.FileName}: sheets read {parsed.Count}, empty sheets skipped {skipped.Count}; employees added {newEmps}; months added {monthsWithNewRecords.Count}; salary records added {newMonths}; records skipped (already exist) {already}; errors 0");
         await db.SaveChangesAsync(); await tx.CommitAsync();
         return new ImportResult(true, reads, skipped, newEmps, newMonths, already, msgs);
     }

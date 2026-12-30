@@ -524,6 +524,27 @@ public class ApiFlowTests : IClassFixture<Fixture>
         Assert.Equal(HttpStatusCode.OK, (await new Client(fx).Login(email, "Temp#1234")).StatusCode);
     }
 
+    [Fact]
+    public async Task UploadLog_CountsCalendarMonths_AndSkippedRecords()
+    {
+        var admin = await AdminAfterChange();
+        object?[][] Staff(int count) => Enumerable.Range(1, count).Select(i => Emp($"LOG{i}", $"Log Person {i}", 1000, 0)).ToArray();
+        async Task<string> Logged(string file, params (string, object?[][])[] sheets)
+        {
+            Assert.Equal(HttpStatusCode.OK, (await admin.Upload("/api/import", file, Book(sheets))).StatusCode);
+            using var scope = fx.Factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<Payslip.Application.IDb>();
+            return db.ActivityLog.Single(a => a.Details!.StartsWith(file + ":")).Details!;
+        }
+
+        Assert.Equal("one.xlsx: sheets read 2, empty sheets skipped 1; employees added 3; months added 2; salary records added 6; records skipped (already exist) 0; errors 0",
+            await Logged("one.xlsx", ("APR2041", Staff(3)), ("MAY2041", Staff(3)), ("JUN2041", Array.Empty<object?[]>())));
+        Assert.Equal("again.xlsx: sheets read 1, empty sheets skipped 0; employees added 0; months added 0; salary records added 0; records skipped (already exist) 3; errors 0",
+            await Logged("again.xlsx", ("APR2041", Staff(3))));
+        Assert.Equal("more.xlsx: sheets read 1, empty sheets skipped 0; employees added 2; months added 1; salary records added 2; records skipped (already exist) 3; errors 0",
+            await Logged("more.xlsx", ("APR2041", Staff(5))));
+    }
+
     static byte[] TestPng() { using var bmp = new SkiaSharp.SKBitmap(40, 40); using var img = SkiaSharp.SKImage.FromBitmap(bmp); return img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray(); }
 
     /// <summary>Generation needs both images, for every role. "Lost" means the database still names a file that is no longer on disk.</summary>

@@ -155,7 +155,10 @@ public class AuthService
         var failCtx = ctx with { Email = email };
         if (u == null) { hasher.Verify(hasher.Hash("x"), r.Password ?? ""); await log.WriteAsync(failCtx, LogActions.LoginFailed, details: "Unknown email"); throw new AppException(401, Generic); }
         if (u.LockedUntil > clock.UtcNow) { await log.WriteAsync(failCtx with { UserId = u.UserId }, LogActions.LoginFailed, details: "Account locked"); throw new AppException(423, "This account is locked. Try again in 15 minutes."); }
-        if (!hasher.Verify(u.PasswordHash, r.Password ?? "") || !u.IsActive)
+        var passwordOk = hasher.Verify(u.PasswordHash, r.Password ?? "");
+        // said only to someone who knows the password, so the message does not reveal which emails have a disabled account
+        if (passwordOk && !u.IsActive) { await log.WriteAsync(failCtx with { UserId = u.UserId }, LogActions.LoginFailed, details: "Inactive account"); throw new AppException(403, "User is currently disabled. Please contact the administrator."); }
+        if (!passwordOk)
         {
             u.FailedLoginCount++; string d = "Wrong password";
             if (!u.IsActive) d = "Inactive account";

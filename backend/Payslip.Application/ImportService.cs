@@ -107,11 +107,11 @@ public class ImportService
             foreach (var r in ps.Rows)
             {
                 var existed = emps.TryGetValue(r.Code, out var emp);
-                if (existed && !string.Equals(emp!.FullName, r.Name, StringComparison.Ordinal)) Warn($"Row {r.Row}: {r.Code} is stored as {emp.FullName}, file says {r.Name}.");   // IMP-14
+                if (existed && !string.Equals(emp!.FullName, r.Name, StringComparison.Ordinal)) Warn($"Row {r.Row}: {r.Code} is stored as {emp.FullName}, file says {r.Name}. The stored name is used.");   // IMP-14
                 if (!existed) { emp = new Employee { EmployeeCode = r.Code, FullName = r.Name, Designation = r.Designation }; db.Employees.Add(emp); await db.SaveChangesAsync(); emps[r.Code] = emp; newEmps++; }
                 if (stored.Contains((emp!.EmployeeId, ps.Year, ps.Month))) { already++; if (skippedInfo++ < 50) Info($"Row {r.Row} ({r.Code}, {ps.Name}) already exists and was not changed."); continue; }   // IMP-13
                 var (te, td, net) = SalaryCalculator.Totals(r.Amounts);
-                var sm = new SalaryMonth { EmployeeId = emp.EmployeeId, FinancialYearId = fy.FinancialYearId, PeriodYear = ps.Year, PeriodMonth = ps.Month, ImportBatchId = batch.ImportBatchId, FullNameSnapshot = r.Name, DesignationSnapshot = r.Designation, TotalEarnings = te, TotalDeductions = td, NetSalary = net };
+                var sm = new SalaryMonth { EmployeeId = emp.EmployeeId, FinancialYearId = fy.FinancialYearId, PeriodYear = ps.Year, PeriodMonth = ps.Month, ImportBatchId = batch.ImportBatchId, FullNameSnapshot = emp.FullName, DesignationSnapshot = r.Designation, TotalEarnings = te, TotalDeductions = td, NetSalary = net };
                 foreach (var c in Reference.Components) sm.Lines.Add(new SalaryLine { ComponentId = comps[c.Code].ComponentId, Amount = r.Amounts[c.Code] });
                 db.SalaryMonths.Add(sm); stored.Add((emp.EmployeeId, ps.Year, ps.Month)); newMonths++;
             }

@@ -50,8 +50,10 @@ export default function ProfilePage() {
 
   if (!user) return null;
 
+  /** Only the Administrator changes user details; HR and Accountant see them read-only. */
+  const isAdmin = user.role === 'Admin';
   /** The Administrator may fill in their own Employee code while it is empty; after that it is read-only for everybody. */
-  const canSetCode = user.role === 'Admin' && !user.employeeCode;
+  const canSetCode = isAdmin && !user.employeeCode;
 
   const startEdit = () => {
     setD({ fullName: user.fullName, designation: user.designation, employeeCode: '' });
@@ -106,7 +108,7 @@ export default function ProfilePage() {
 
   return (
     <>
-      <PageHeader title="Profile" subtitle={editing ? 'Editing. Save when done.' : 'Your details. Press Edit profile to change them.'} />
+      <PageHeader title="Profile" subtitle={editing ? 'Editing. Save when done.' : isAdmin ? 'Your details. Press Edit profile to change them.' : 'Your details.'} />
       <Card component="form" onSubmit={(e) => { e.preventDefault(); void saveDetails(); }} noValidate sx={{ p: 3, display: 'flex', flexDirection: 'column', gap: 2.5 }}>
         <Box sx={{ display: 'flex', alignItems: 'center', gap: 2 }}>
           <Avatar sx={{ width: 72, height: 72, bgcolor: tokens.brand, fontSize: 26, fontWeight: 700 }}>{initials(user.fullName)}</Avatar>
@@ -128,9 +130,9 @@ export default function ProfilePage() {
           <TextField label="Email" value={user.email} slotProps={{ input: { readOnly: true } }} />
           <TextField label="Designation" value={editing ? d.designation : user.designation} onChange={(e) => setD({ ...d, designation: e.target.value })} slotProps={{ input: { readOnly: !editing } }} />
         </Box>
-        <Typography variant="body2" sx={{ color: tokens.muted }}>Employee code and email are set by the administrator and are read-only. The administrator can enter their own Employee code once, if it is empty.</Typography>
+        <Typography variant="body2" sx={{ color: tokens.muted }}>{isAdmin ? 'Employee code and email are read-only. You can enter your own Employee code once, if it is empty.' : 'Your details are read-only. Ask the administrator to change them.'}</Typography>
         <Box sx={{ display: 'flex', gap: 1.5, justifyContent: 'flex-end' }}>
-          {!editing && <Button variant="contained" onClick={startEdit}>Edit profile</Button>}
+          {isAdmin && !editing && <Button variant="contained" onClick={startEdit}>Edit profile</Button>}
           {editing && <Button variant="outlined" onClick={() => setEditing(false)} disabled={detBusy}>Cancel</Button>}
           {editing && <Button type="submit" variant="contained" disabled={detBusy || !d.fullName.trim() || !d.designation.trim()}>Save profile</Button>}
         </Box>

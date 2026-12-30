@@ -292,7 +292,8 @@ public class ApiFlowTests : IClassFixture<Fixture>
         async Task<JsonElement> March() => (await a.Http.GetFromJsonAsync<JsonElement>($"/api/employees/{id}/months?year=2026-27")).GetProperty("months").EnumerateArray().First(m => m.GetProperty("hasData").GetBoolean());
         int mid = (await March()).GetProperty("id").GetInt32();
 
-        Assert.Equal(HttpStatusCode.OK, (await a.Post("/api/users", new { fullName = "Old Name", employeeCode = "E701", email = "signer@x.com", role = "HR", designation = "Old Title", password = "Temp#1234" })).StatusCode);
+        var created = await a.Post("/api/users", new { fullName = "Old Name", employeeCode = "E701", email = "signer@x.com", role = "HR", designation = "Old Title", password = "Temp#1234" }); Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        int signerId = (await Client.Js(created)).GetProperty("id").GetInt32();
         var h = new Client(fx); Assert.Equal(HttpStatusCode.OK, (await h.Login("signer@x.com", "Temp#1234")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await h.ChangePassword("signer@x.com", "Temp#1234", "Hr#56789a")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await h.Upload("/api/profile/signature", "s.png", Png(SkiaSharp.SKColors.Blue))).StatusCode);
@@ -301,7 +302,7 @@ public class ApiFlowTests : IClassFixture<Fixture>
         var original = fx.Pdf.Last!; Assert.NotNull(original.Signature);
 
         // name, designation and signature all change after generation
-        Assert.Equal(HttpStatusCode.OK, (await h.Put("/api/profile", new { fullName = "New Name", designation = "New Title", mobile = "", department = "", city = "", employeeCode = "" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await a.Put($"/api/users/{signerId}", new { fullName = "New Name", role = "HR", designation = "New Title", employeeCode = "E701" })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await h.Upload("/api/profile/signature", "s.png", Png(SkiaSharp.SKColors.Green))).StatusCode);
 
         Assert.Equal(HttpStatusCode.OK, (await a.Post("/api/payslips/download", body)).StatusCode);
@@ -442,6 +443,26 @@ public class ApiFlowTests : IClassFixture<Fixture>
         Assert.Equal(HttpStatusCode.Unauthorized, (await u.Http.GetAsync("/api/profile")).StatusCode);
         Assert.Equal(HttpStatusCode.Unauthorized, (await elsewhere.Http.GetAsync("/api/profile")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await admin.Http.GetAsync("/api/profile")).StatusCode);   // other people stay signed in
+    }
+
+    [Theory]
+    [InlineData("HR")]
+    [InlineData("Accountant")]
+    public async Task UserDetails_CanOnlyBeEditedByTheAdministrator(string role)
+    {
+        var admin = await AdminAfterChange();
+        var key = Guid.NewGuid().ToString("N")[..8]; var email = $"ro{key}@x.com";
+        var created = await admin.Post("/api/users", new { fullName = "Read Only", employeeCode = $"R{key}", email, role, designation = "Officer", password = "Temp#1234" }); Assert.Equal(HttpStatusCode.OK, created.StatusCode);
+        int id = (await Client.Js(created)).GetProperty("id").GetInt32();
+        var u = new Client(fx);
+        Assert.Equal(HttpStatusCode.OK, (await u.Login(email, "Temp#1234")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await u.ChangePassword(email, "Temp#1234", "Read#56789")).StatusCode);
+
+        var own = new { fullName = "Changed", designation = "Director", email = "other@x.com", mobile = "", department = "", city = "", employeeCode = "X1" };
+        Assert.Equal(HttpStatusCode.Forbidden, (await u.Put("/api/profile", own)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await u.Put($"/api/users/{id}", new { fullName = "Changed", role = "Admin", designation = "Director", employeeCode = "X1" })).StatusCode);
+        var me = await u.Http.GetFromJsonAsync<JsonElement>("/api/profile");
+        Assert.Equal(("Read Only", "Officer", email), (me.GetProperty("fullName").GetString(), me.GetProperty("designation").GetString(), me.GetProperty("email").GetString()));
     }
 
     static byte[] TestPng() { using var bmp = new SkiaSharp.SKBitmap(40, 40); using var img = SkiaSharp.SKImage.FromBitmap(bmp); return img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray(); }

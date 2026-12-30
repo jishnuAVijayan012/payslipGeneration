@@ -434,6 +434,7 @@ public class ProfileService
     public async Task<UserDto> UpdateAsync(int id, UpdateProfileRequest r, RequestContext ctx)
     {
         var u = await db.Users.FirstAsync(x => x.UserId == id);
+        if (u.Role != Roles.Admin) throw new AppException(403, "Only the administrator can change user details.");
         if (string.IsNullOrWhiteSpace(r.FullName) || string.IsNullOrWhiteSpace(r.Designation)) throw new AppException(400, "Name and designation are required.");
         u.FullName = r.FullName.Trim(); u.Designation = r.Designation.Trim();
         u.Mobile = string.IsNullOrWhiteSpace(r.Mobile) ? null : r.Mobile.Trim(); u.Department = string.IsNullOrWhiteSpace(r.Department) ? null : r.Department.Trim(); u.City = string.IsNullOrWhiteSpace(r.City) ? null : r.City.Trim();

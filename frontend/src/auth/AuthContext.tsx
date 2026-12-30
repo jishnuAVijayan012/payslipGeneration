@@ -12,6 +12,8 @@ interface AuthState {
   logout: () => Promise<void>;
   /** The server ends the session with the change, so the user goes back to the login page. */
   changePassword: (current: string, next: string) => Promise<void>;
+  /** Sets a password with a reset or welcome-link token; the login page then shows the message. */
+  resetPassword: (email: string, token: string, password: string, message: string) => Promise<void>;
   setUser: (u: User | null) => void;
   reload: () => Promise<void>;
   clearNotice: () => void;
@@ -80,6 +82,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
+  const resetPassword = useCallback(async (email: string, token: string, password: string, message: string) => {
+    await auth.reset(email, token, password);
+    setNotice(message);
+  }, []);
+
   const reload = useCallback(async () => {
     try {
       setUser(await auth.me());
@@ -91,8 +98,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const clearNotice = useCallback(() => setNotice(null), []);
 
   const value = useMemo(
-    () => ({ user, loading, notice, login, logout, changePassword, setUser, reload, clearNotice }),
-    [user, loading, notice, login, logout, changePassword, reload, clearNotice],
+    () => ({ user, loading, notice, login, logout, changePassword, resetPassword, setUser, reload, clearNotice }),
+    [user, loading, notice, login, logout, changePassword, resetPassword, reload, clearNotice],
   );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

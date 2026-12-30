@@ -151,7 +151,8 @@ public class AuthService
 
     public async Task<User> LoginAsync(LoginRequest r, RequestContext ctx)
     {
-        var email = Norm(r.Email); var u = await db.Users.FirstOrDefaultAsync(x => x.Email == email || x.Username == email);
+        var email = r.Email ?? ""; var u = await db.Users.FirstOrDefaultAsync(x => x.Email == email || x.Username == email);   // as typed: capitals and spaces are not accepted
+        if (u != null && u.Email != email && u.Username != email) u = null;   // MySQL compares without case (and ignores trailing spaces), so compare exactly here too
         var failCtx = ctx with { Email = email };
         if (u == null) { hasher.Verify(hasher.Hash("x"), r.Password ?? ""); await log.WriteAsync(failCtx, LogActions.LoginFailed, details: "Unknown email"); throw new AppException(401, Generic); }
         if (u.LockedUntil > clock.UtcNow) { await log.WriteAsync(failCtx with { UserId = u.UserId }, LogActions.LoginFailed, details: "Account locked"); throw new AppException(423, "This account is locked. Try again in 15 minutes."); }

@@ -513,6 +513,17 @@ public class ApiFlowTests : IClassFixture<Fixture>
         Assert.Equal(HttpStatusCode.OK, (await u.Login(email, "Temp#1234")).StatusCode);
     }
 
+    [Fact]
+    public async Task Login_NeedsTheEmailExactly_WithoutCapitalsOrSpaces()
+    {
+        var admin = await AdminAfterChange();
+        var key = Guid.NewGuid().ToString("N")[..8]; var email = $"exact{key}@x.com";
+        Assert.Equal(HttpStatusCode.OK, (await admin.Post("/api/users", new { fullName = "Exact User", employeeCode = $"E{key}", email, role = "HR", designation = "Officer", password = "Temp#1234" })).StatusCode);
+        foreach (var typed in new[] { email.ToUpperInvariant(), "E" + email[1..], " " + email, email + " ", email.Replace("@", " @") })
+            Assert.Equal(HttpStatusCode.Unauthorized, (await new Client(fx).Login(typed, "Temp#1234")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await new Client(fx).Login(email, "Temp#1234")).StatusCode);
+    }
+
     static byte[] TestPng() { using var bmp = new SkiaSharp.SKBitmap(40, 40); using var img = SkiaSharp.SKImage.FromBitmap(bmp); return img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray(); }
 
     /// <summary>Generation needs both images, for every role. "Lost" means the database still names a file that is no longer on disk.</summary>

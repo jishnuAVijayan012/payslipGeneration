@@ -221,7 +221,7 @@ export default function DetailsStep() {
             const v = i < 0 ? raw : raw.slice(0, i + 1) + raw.slice(i + 1).replace(/\./g, '');
             setDrafts((d) => ({ ...d, [m.id as number]: { ...d[m.id as number], [code]: v } }));
           }}
-          slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': `${m.label} ${comp.label}`, style: { textAlign: 'right', padding: '6px 10px', width: '100%' } } }}
+          slotProps={{ htmlInput: { inputMode: 'decimal', 'aria-label': `${m.label} ${comp.label}`, style: { textAlign: 'center', padding: '6px 10px', width: '100%' } } }}
         />
       );
     }
@@ -234,7 +234,7 @@ export default function DetailsStep() {
     return { totalEarnings: m.totalEarnings, totalDeductions: m.totalDeductions, net: m.net };
   };
 
-  const numCell = { textAlign: 'right' as const, minWidth: 190 };
+  const numCell = { textAlign: 'center' as const, minWidth: 190 };   // month columns: everything is centred under the month
   const labelCell = { ...stickyCell, fontWeight: 400 };
 
   const groupRows = (label: string, comps: typeof earnings, totalLabel: string, totalKey: 'totalEarnings' | 'totalDeductions') => (
@@ -314,13 +314,14 @@ export default function DetailsStep() {
                   <TableCell key={m.month} sx={{ ...numCell, whiteSpace: 'normal', fontSize: 12 }}>
                     {m.isGenerated ? (
                       <Box>
-                        <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+                        {/* only the tile takes space, so it is centred like the text below it; the PDF icon hangs to its right */}
+                        <Box sx={{ position: 'relative', display: 'inline-flex', alignItems: 'center', minHeight: 30 }}>
                           {pill('Generated', true)}
                           <Box
                             component="button" type="button"
                             title="Download the PDF (PIN required)" aria-label={`Download payslip PDF ${m.label}`}
                             onClick={() => setDlMonth(m)}
-                            sx={{ width: 30, height: 30, display: 'grid', placeItems: 'center', p: 0, cursor: 'pointer', borderRadius: '6px', border: `1px solid ${tokens.line}`, bgcolor: '#fff', '&:hover': { bgcolor: tokens.brandSoft }, '& svg': { fontSize: 20 } }}
+                            sx={{ position: 'absolute', left: 'calc(100% + 8px)', width: 30, height: 30, display: 'grid', placeItems: 'center', p: 0, cursor: 'pointer', borderRadius: '6px', border: `1px solid ${tokens.line}`, bgcolor: '#fff', '&:hover': { bgcolor: tokens.brandSoft }, '& svg': { fontSize: 20 } }}
                           >
                             <PdfIcon />
                           </Box>
@@ -331,8 +332,8 @@ export default function DetailsStep() {
                         )}
                       </Box>
                     ) : m.hasData ? (
-                      <Box sx={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
-                        <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 0.25 }}>
+                      <Box sx={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 0.75 }}>
+                        <Box sx={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 0.25 }}>
                           {pill(m.isCancelled ? 'Cancelled' : 'Not Generated', false)}
                           {m.isCancelled && <Box sx={{ color: tokens.muted }}>Administrator cancelled this payslip{user?.role === 'Admin' ? '' : '. Only an administrator can edit it'}</Box>}
                         </Box>

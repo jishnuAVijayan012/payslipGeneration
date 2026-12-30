@@ -45,7 +45,7 @@ public class SalaryService
             int y = FinancialYearCalc.YearOf(year, mo); var label = $"{FinancialYearCalc.MonthNames[mo - 1][..3]} {y}"; var sm = months.FirstOrDefault(m => m.PeriodMonth == mo && m.PeriodYear == y);
             if (sm == null) { cols.Add(new(mo, y, label, null, false, 0, false, null, null, false, new(), 0, 0, 0)); continue; }
             var lines = Reference.Components.ToDictionary(c => c.Code, _ => 0m); foreach (var l in sm.Lines) lines[comps[l.ComponentId]] = l.Amount;
-            cols.Add(new(mo, y, label, sm.SalaryMonthId, true, sm.RowVersion, sm.IsGenerated, sm.GeneratedAt == null ? null : DateTime.SpecifyKind(sm.GeneratedAt.Value, DateTimeKind.Utc), sm.SignerName, sm.IsEdited, lines, sm.TotalEarnings, sm.TotalDeductions, sm.NetSalary, sm.IsCancelled, sm.FullNameSnapshot));
+            cols.Add(new(mo, y, label, sm.SalaryMonthId, true, sm.RowVersion, sm.IsGenerated, sm.GeneratedAt == null ? null : DateTime.SpecifyKind(sm.GeneratedAt.Value, DateTimeKind.Utc), sm.SignerName, sm.IsEdited, lines, sm.TotalEarnings, sm.TotalDeductions, sm.NetSalary, sm.IsCancelled, e.FullName));
         }
         return new(new(e.EmployeeId, e.EmployeeCode, e.FullName, e.Designation), year, Reference.Components.Select(c => new ComponentDto(c.Code, c.PayslipLabel, c.Side)).ToList(), cols);
     }
@@ -117,8 +117,8 @@ public class PayslipService
             {
                 var amounts = m.Lines.ToDictionary(l => comps[l.ComponentId], l => l.Amount); var (te, td, net) = SalaryCalculator.Totals(amounts);
                 if (net < 0) throw new InvalidOperationException("negative net");
-                files.Add(($"SeerooPaySlip-{Compact(m.FullNameSnapshot)}-{FinancialYearCalc.Mon3(m.PeriodMonth)}-{m.PeriodYear}.pdf",
-                    pdf.Build(new PayslipData(company, opt.CompanyAddress, m.FullNameSnapshot, m.DesignationSnapshot, m.PeriodMonth, m.PeriodYear, amounts, te, td, net, AmountInWords.Convert(net), me.FullName, me.Designation, signature, seal, emp.EmployeeCode))));
+                files.Add(($"SeerooPaySlip-{Compact(emp.FullName)}-{FinancialYearCalc.Mon3(m.PeriodMonth)}-{m.PeriodYear}.pdf",
+                    pdf.Build(new PayslipData(company, opt.CompanyAddress, emp.FullName, m.DesignationSnapshot, m.PeriodMonth, m.PeriodYear, amounts, te, td, net, AmountInWords.Convert(net), me.FullName, me.Designation, signature, seal, emp.EmployeeCode))));
             }
             catch (Exception) { throw new AppException(500, $"The payslip for {FinancialYearCalc.MonthName(m.PeriodMonth)} {m.PeriodYear} could not be created. Nothing was generated."); }
         }
@@ -131,7 +131,7 @@ public class PayslipService
         using var ms = new MemoryStream();
         using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true)) foreach (var f in files) { var en = zip.CreateEntry(f.Name); await using var s = en.Open(); await s.WriteAsync(f.Bytes); }
         int y1 = months.Min(m => m.PeriodYear), y2 = months.Max(m => m.PeriodYear);
-        return new(ms.ToArray(), "application/zip", $"SeerooPaySlip-{Compact(months[0].FullNameSnapshot)}-{(y1 == y2 ? y1.ToString() : $"{y1}-{y2}")}.zip");
+        return new(ms.ToArray(), "application/zip", $"SeerooPaySlip-{Compact(emp.FullName)}-{(y1 == y2 ? y1.ToString() : $"{y1}-{y2}")}.zip");
     }
 
     /// <summary>PIN: five wrong PINs by one user lock Generate and Download for that user for 15 minutes.</summary>
@@ -170,8 +170,8 @@ public class PayslipService
             {
                 var signature = await sigs.LoadAsync(m.SignerSignatureFile);
                 var amounts = m.Lines.ToDictionary(l => comps[l.ComponentId], l => l.Amount); var (te, td, net) = SalaryCalculator.Totals(amounts);
-                files.Add(($"SeerooPaySlip-{Compact(m.FullNameSnapshot)}-{FinancialYearCalc.Mon3(m.PeriodMonth)}-{m.PeriodYear}.pdf",
-                    pdf.Build(new PayslipData(company, opt.CompanyAddress, m.FullNameSnapshot, m.DesignationSnapshot, m.PeriodMonth, m.PeriodYear, amounts, te, td, net, AmountInWords.Convert(net), m.SignerName ?? "", m.SignerDesignation ?? "", signature, seal, emp.EmployeeCode))));
+                files.Add(($"SeerooPaySlip-{Compact(emp.FullName)}-{FinancialYearCalc.Mon3(m.PeriodMonth)}-{m.PeriodYear}.pdf",
+                    pdf.Build(new PayslipData(company, opt.CompanyAddress, emp.FullName, m.DesignationSnapshot, m.PeriodMonth, m.PeriodYear, amounts, te, td, net, AmountInWords.Convert(net), m.SignerName ?? "", m.SignerDesignation ?? "", signature, seal, emp.EmployeeCode))));
             }
             catch (Exception) { throw new AppException(500, $"The payslip for {FinancialYearCalc.MonthName(m.PeriodMonth)} {m.PeriodYear} could not be created."); }
         }
@@ -182,7 +182,7 @@ public class PayslipService
         using var ms = new MemoryStream();
         using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, true)) foreach (var f in files) { var en = zip.CreateEntry(f.Name); await using var s = en.Open(); await s.WriteAsync(f.Bytes); }
         int y1 = months.Min(m => m.PeriodYear), y2 = months.Max(m => m.PeriodYear);
-        return new(ms.ToArray(), "application/zip", $"SeerooPaySlip-{Compact(months[0].FullNameSnapshot)}-{(y1 == y2 ? y1.ToString() : $"{y1}-{y2}")}.zip");
+        return new(ms.ToArray(), "application/zip", $"SeerooPaySlip-{Compact(emp.FullName)}-{(y1 == y2 ? y1.ToString() : $"{y1}-{y2}")}.zip");
     }
 
     static string Compact(string s) => new string(s.Where(char.IsLetterOrDigit).ToArray());

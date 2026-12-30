@@ -378,7 +378,7 @@ public class ApiFlowTests : IClassFixture<Fixture>
     }
 
     [Fact]
-    public async Task PayslipPassword_ShownForAMonth_OpensItsPdf_WhenALaterFileSpellsTheNameDifferently()
+    public async Task StoredName_IsUsedForThePayslip_WhenALaterFileSpellsTheNameDifferently()
     {
         await AdminAfterChange();
         using var server = ServerAt(new FakeClock { UtcNow = DateTime.UtcNow.AddMinutes(16) });   // past a PIN lock left by another test
@@ -392,11 +392,18 @@ public class ApiFlowTests : IClassFixture<Fixture>
         int id = emps.GetProperty("items")[0].GetProperty("id").GetInt32();
         var grid = await a.Http.GetFromJsonAsync<JsonElement>($"/api/employees/{id}/months?year=2026-27");
         var dec = grid.GetProperty("months").EnumerateArray().First(m => m.GetProperty("month").GetInt32() == 12);
-        var shown = Payslip.Domain.PayslipPassword.For(dec.GetProperty("name").GetString(), "SR8801");
+        Assert.Equal("Anu Joseph", dec.GetProperty("name").GetString());
+        var shown = Payslip.Domain.PayslipPassword.For("Anu Joseph", "SR8801");
+        using (var scope = server.Services.CreateScope())   // a month imported before the fix still holds the file's spelling
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Payslip.Application.IDb>();
+            db.SalaryMonths.Single(m => m.SalaryMonthId == dec.GetProperty("id").GetInt32()).FullNameSnapshot = "K Anu Joseph"; await db.SaveChangesAsync();
+        }
         using (var bmp = new SkiaSharp.SKBitmap(40, 40))
         using (var img = SkiaSharp.SKImage.FromBitmap(bmp)) Assert.Equal(HttpStatusCode.OK, (await a.Upload("/api/settings/seal", "seal.png", img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray())).StatusCode);
         var res = await a.Post("/api/payslips/generate", new { employeeId = id, salaryMonthIds = new[] { dec.GetProperty("id").GetInt32() }, pin = "246810" });
         Assert.True(res.StatusCode == HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+        Assert.Equal("SeerooPaySlip-AnuJoseph-DEC-2026.pdf", res.Content.Headers.ContentDisposition!.FileName!.Trim('"'));
         using var pdf = new MemoryStream(await res.Content.ReadAsByteArrayAsync());
         Assert.Equal(1, PdfSharp.Pdf.IO.PdfReader.Open(pdf, shown, PdfSharp.Pdf.IO.PdfDocumentOpenMode.Import).PageCount);
         Assert.Equal(HttpStatusCode.NoContent, (await a.Delete("/api/settings/seal")).StatusCode);   // leave no seal behind for the other tests

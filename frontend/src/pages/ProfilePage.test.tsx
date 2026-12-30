@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
 import ProfilePage from './ProfilePage';
 
 const auth = vi.hoisted(() => ({ user: {} as Record<string, unknown> }));
@@ -13,14 +14,13 @@ const show = (role: string) => {
 const field = (label: string) => screen.getByLabelText(label) as HTMLInputElement;
 
 describe('ProfilePage details', () => {
-  it.each(['HR', 'Accountant'])('are read-only for %s', (role) => {
+  it.each([
+    ['HR', ['Employee code', 'Email', 'Designation']],
+    ['Accountant', ['Employee code', 'Email', 'Designation']],
+    ['Admin', []],
+  ])('keeps the right fields read-only while %s is editing', async (role, locked) => {
     show(role);
-    expect(screen.queryByRole('button', { name: 'Edit profile' })).toBeNull();
-    for (const label of ['Full name', 'Employee code', 'Email', 'Designation']) expect(field(label).readOnly).toBe(true);
-  });
-
-  it('can be edited by the administrator', () => {
-    show('Admin');
-    expect(screen.queryByRole('button', { name: 'Edit profile' })).not.toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Edit profile' }));
+    for (const label of ['Full name', 'Employee code', 'Email', 'Designation']) expect(field(label).readOnly).toBe(locked.includes(label));
   });
 });

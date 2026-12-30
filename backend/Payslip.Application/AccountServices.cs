@@ -329,6 +329,9 @@ public class UserService
         if (r.Role is null || !Roles.All.Contains(r.Role)) throw new AppException(400, "Choose the role Admin, HR or Accountant.");
         if (u.UserId == ctx.UserId && r.Role != u.Role) throw new AppException(400, "You cannot change your own role.");
         var changes = new List<string>();
+        var oldEmail = u.Email;
+        await ChangeEmailAsync(db, u, r.Email, clock.UtcNow);
+        if (u.Email != oldEmail) changes.Add($"email {oldEmail} to {u.Email}");
         if (u.FullName != r.FullName.Trim()) changes.Add($"name {u.FullName} to {r.FullName.Trim()}");
         if (u.Designation != r.Designation.Trim()) changes.Add($"designation {u.Designation} to {r.Designation.Trim()}");
         if (u.Role != r.Role) changes.Add($"role {u.Role} to {r.Role}");
@@ -339,6 +342,17 @@ public class UserService
         if (before != u.Permissions) changes.Add($"permissions {before} to {u.Permissions}");
         if (changes.Count > 0) log.Add(ctx, LogActions.UserChanged, details: $"{u.Email}: {string.Join("; ", changes)}");
         await db.SaveChangesAsync(); return UserDto.From(u);
+    }
+
+    /// <summary>Only an administrator reaches this. The email is the sign-in name, so it must be valid and unused; null or blank leaves it as it is.</summary>
+    internal static async Task ChangeEmailAsync(IDb db, User u, string? value, DateTime now)
+    {
+        var email = (value ?? "").Trim().ToLowerInvariant();
+        if (email.Length == 0 || email == u.Email) return;
+        if (!Regex.IsMatch(email, @"^\S+@\S+\.\S+$")) throw new AppException(400, "Enter a valid email address.");
+        if (await db.Users.AnyAsync(x => x.Email == email && x.UserId != u.UserId)) throw new AppException(400, "A user with this email already exists.");
+        u.Email = email;
+        foreach (var p in await db.PasswordResets.Where(p => p.UserId == u.UserId && p.UsedAt == null).ToListAsync()) p.UsedAt = now;   // codes and links sent to the old address stop working
     }
 
     public static readonly string[] AllPermissions = { "upload", "generate", "view", "download" };
@@ -434,13 +448,17 @@ public class ProfileService
     public async Task<UserDto> UpdateAsync(int id, UpdateProfileRequest r, RequestContext ctx)
     {
         var u = await db.Users.FirstAsync(x => x.UserId == id);
-        if (u.Role != Roles.Admin) throw new AppException(403, "Only the administrator can change user details.");
         if (string.IsNullOrWhiteSpace(r.FullName) || string.IsNullOrWhiteSpace(r.Designation)) throw new AppException(400, "Name and designation are required.");
-        u.FullName = r.FullName.Trim(); u.Designation = r.Designation.Trim();
+        u.FullName = r.FullName.Trim();
+        if (u.Role == Roles.Admin)   // HR and Accountant change their name only; designation, email and employee code stay as the administrator set them
+        {
+            u.Designation = r.Designation.Trim();
+            await UserService.ChangeEmailAsync(db, u, r.Email, clock.UtcNow);
+        }
         u.Mobile = string.IsNullOrWhiteSpace(r.Mobile) ? null : r.Mobile.Trim(); u.Department = string.IsNullOrWhiteSpace(r.Department) ? null : r.Department.Trim(); u.City = string.IsNullOrWhiteSpace(r.City) ? null : r.City.Trim();
-        // Only the signed-in Administrator may fill in their own Employee code, and only while it is empty (5 December 2026). Otherwise the code stays as the administrator set it.
+        // The Administrator may enter or change their own Employee code; a blank value keeps the current one.
         var code = string.IsNullOrWhiteSpace(r.EmployeeCode) ? null : r.EmployeeCode.Trim();
-        if (code != null && string.IsNullOrWhiteSpace(u.EmployeeCode) && u.Role == Roles.Admin)
+        if (code != null && u.Role == Roles.Admin)
         {
             if (await db.Users.AnyAsync(x => x.UserId != id && x.EmployeeCode == code)) throw new AppException(400, "This employee code is already used by another user.");
             u.EmployeeCode = code;

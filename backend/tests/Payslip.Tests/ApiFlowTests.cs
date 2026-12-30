@@ -55,6 +55,8 @@ public class Client
     public Task<HttpResponseMessage> Put(string url, object body) => Http.SendAsync(Req(HttpMethod.Put, url, JsonContent.Create(body)));
     public Task<HttpResponseMessage> Upload(string url, string name, byte[] bytes) { var f = new MultipartFormDataContent(); f.Add(new ByteArrayContent(bytes), "file", name); return Http.SendAsync(Req(HttpMethod.Post, url, f)); }
     public async Task<HttpResponseMessage> Login(string e, string p) { await Csrf(); var r = await Post("/api/auth/login", new { email = e, password = p }); await Csrf(); return r; }
+    /// <summary>Changing the password signs the user out, so a test that carries on signs in again with the new one.</summary>
+    public async Task<HttpResponseMessage> ChangePassword(string email, string current, string next) { var r = await Post("/api/auth/change-password", new { current, @new = next }); if (r.IsSuccessStatusCode) Assert.Equal(HttpStatusCode.OK, (await Login(email, next)).StatusCode); return r; }
     public static async Task<JsonElement> Js(HttpResponseMessage r) => JsonDocument.Parse(await r.Content.ReadAsStringAsync()).RootElement;
 }
 
@@ -77,7 +79,7 @@ public class ApiFlowTests : IClassFixture<Fixture>
     }
     static object?[] Emp(string code, string name, double basic, double pf) => new object?[] { code, name, "Engineer", basic, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, pf, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0 };
 
-    async Task<Client> Admin() { var c = new Client(fx); var r = await c.Login("admin@x.com", "Admin#1234"); Assert.Equal(HttpStatusCode.OK, r.StatusCode); var u = await Client.Js(r); if (u.GetProperty("mustChangePassword").GetBoolean()) { var cp = await c.Post("/api/auth/change-password", new { current = "Admin#1234", @new = "Admin#5678" }); Assert.Equal(HttpStatusCode.OK, cp.StatusCode); } return c; }
+    async Task<Client> Admin() { var c = new Client(fx); var r = await c.Login("admin@x.com", "Admin#1234"); Assert.Equal(HttpStatusCode.OK, r.StatusCode); var u = await Client.Js(r); if (u.GetProperty("mustChangePassword").GetBoolean()) { var cp = await c.ChangePassword("admin@x.com", "Admin#1234", "Admin#5678"); Assert.Equal(HttpStatusCode.OK, cp.StatusCode); } return c; }
     async Task<Client> AdminAfterChange() { var c = new Client(fx); var r = await c.Login("admin@x.com", "Admin#5678"); if (r.StatusCode != HttpStatusCode.OK) return await Admin(); return c; }
 
     [Fact]
@@ -143,7 +145,7 @@ public class ApiFlowTests : IClassFixture<Fixture>
         // HR cannot edit the cancelled payslip; the administrator can
         Assert.Equal(HttpStatusCode.OK, (await a.Post("/api/users", new { fullName = "Cancel HR", employeeCode = "E101", email = "cancelhr@x.com", role = "HR", designation = "HR Executive", password = "Temp#1234" })).StatusCode);
         var hr = new Client(fx); Assert.Equal(HttpStatusCode.OK, (await hr.Login("cancelhr@x.com", "Temp#1234")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await hr.Post("/api/auth/change-password", new { current = "Temp#1234", @new = "Hr#56789a" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await hr.ChangePassword("cancelhr@x.com", "Temp#1234", "Hr#56789a")).StatusCode);
         long rv3 = oct3.GetProperty("rowVersion").GetInt64();
         Assert.Equal(HttpStatusCode.Forbidden, (await hr.Put($"/api/employees/{id}/months", new { year = "2026-27", months = new[] { new { id = mid, rowVersion = rv3, lines = new Dictionary<string, decimal> { ["HRA"] = 1500m } } } })).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await a.Put($"/api/employees/{id}/months", new { year = "2026-27", months = new[] { new { id = mid, rowVersion = rv3, lines = new Dictionary<string, decimal> { ["HRA"] = 1500m } } } })).StatusCode);
@@ -193,7 +195,7 @@ public class ApiFlowTests : IClassFixture<Fixture>
         var u = new Client(fx); Assert.Equal(HttpStatusCode.OK, (await u.Login(email, "Temp#1234")).StatusCode);
         Assert.False(await PasswordCreated(a, email));   // signing in with the temporary password is not creating one
 
-        Assert.Equal(HttpStatusCode.OK, (await u.Post("/api/auth/change-password", new { current = "Temp#1234", @new = "Created#1234" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await u.ChangePassword(email, "Temp#1234", "Created#1234")).StatusCode);
         Assert.True(await PasswordCreated(a, email));
 
         // an admin reset replaces their password with a temporary one, so it is pending again
@@ -266,7 +268,7 @@ public class ApiFlowTests : IClassFixture<Fixture>
         var cu = await a.Post("/api/users", new { fullName = "Hari HR", employeeCode = "E103", email = "hr@x.com", role = "HR", designation = "HR Executive", password = "Temp#1234" }); Assert.Equal(HttpStatusCode.OK, cu.StatusCode);
         var h = new Client(fx); var lr = await h.Login("hr@x.com", "Temp#1234"); Assert.Equal(HttpStatusCode.OK, lr.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await h.Http.GetAsync("/api/dashboard")).StatusCode);                   // must change password first
-        Assert.Equal(HttpStatusCode.OK, (await h.Post("/api/auth/change-password", new { current = "Temp#1234", @new = "Hr#56789a" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await h.ChangePassword("hr@x.com", "Temp#1234", "Hr#56789a")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await h.Http.GetAsync("/api/dashboard")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await h.Http.GetAsync("/api/users")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await h.Put("/api/settings/pin", new { pin = "123456", confirm = "123456" })).StatusCode);
@@ -292,7 +294,7 @@ public class ApiFlowTests : IClassFixture<Fixture>
 
         Assert.Equal(HttpStatusCode.OK, (await a.Post("/api/users", new { fullName = "Old Name", employeeCode = "E701", email = "signer@x.com", role = "HR", designation = "Old Title", password = "Temp#1234" })).StatusCode);
         var h = new Client(fx); Assert.Equal(HttpStatusCode.OK, (await h.Login("signer@x.com", "Temp#1234")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await h.Post("/api/auth/change-password", new { current = "Temp#1234", @new = "Hr#56789a" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await h.ChangePassword("signer@x.com", "Temp#1234", "Hr#56789a")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await h.Upload("/api/profile/signature", "s.png", Png(SkiaSharp.SKColors.Blue))).StatusCode);
         var body = new { employeeId = id, salaryMonthIds = new[] { mid }, pin = "246810" };
         Assert.Equal(HttpStatusCode.OK, (await h.Post("/api/payslips/generate", body)).StatusCode);
@@ -409,6 +411,39 @@ public class ApiFlowTests : IClassFixture<Fixture>
         Assert.Equal(HttpStatusCode.NoContent, (await a.Delete("/api/settings/seal")).StatusCode);   // leave no seal behind for the other tests
     }
 
+    [Theory]
+    [InlineData("HR")]
+    [InlineData("Accountant")]
+    [InlineData("Admin")]
+    public async Task ChangingOrResettingThePassword_SignsTheUserOutEverywhere(string role)
+    {
+        var admin = await AdminAfterChange();
+        var key = Guid.NewGuid().ToString("N")[..8]; var email = $"out{key}@x.com";
+        Assert.Equal(HttpStatusCode.OK, (await admin.Post("/api/users", new { fullName = "Out User", employeeCode = $"O{key}", email, role, designation = "Officer", password = "Temp#1234" })).StatusCode);
+        var u = new Client(fx);
+        Assert.Equal(HttpStatusCode.OK, (await u.Login(email, "Temp#1234")).StatusCode);
+        var elsewhere = new Client(fx);   // the same user on another device
+        Assert.Equal(HttpStatusCode.OK, (await elsewhere.Login(email, "Temp#1234")).StatusCode);
+        foreach (var (current, next) in new[] { ("Temp#1234", "First#1234"), ("First#1234", "Second#1234") })   // the forced change, then one from the profile
+        {
+            Assert.Equal(HttpStatusCode.OK, (await u.Post("/api/auth/change-password", new { current, @new = next })).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await u.Http.GetAsync("/api/auth/me")).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await u.Http.GetAsync("/api/profile")).StatusCode);
+            Assert.Equal(HttpStatusCode.Unauthorized, (await elsewhere.Http.GetAsync("/api/profile")).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await u.Login(email, next)).StatusCode);
+            Assert.Equal(HttpStatusCode.OK, (await elsewhere.Login(email, next)).StatusCode);
+        }
+        // "Forgot password", done from a third browser
+        var otp = ""; Payslip.Application.AuthService.OtpSink = (to, code) => { if (to == email) otp = code; };
+        var forgot = new Client(fx); await forgot.Csrf();
+        Assert.Equal(HttpStatusCode.OK, (await forgot.Post("/api/auth/forgot", new { email })).StatusCode);
+        var token = (await Client.Js(await forgot.Post("/api/auth/verify-otp", new { email, otp }))).GetProperty("resetToken").GetString();
+        Assert.Equal(HttpStatusCode.OK, (await forgot.Post("/api/auth/reset", new { email, resetToken = token, password = "Third#1234" })).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await u.Http.GetAsync("/api/profile")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await elsewhere.Http.GetAsync("/api/profile")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await admin.Http.GetAsync("/api/profile")).StatusCode);   // other people stay signed in
+    }
+
     static byte[] TestPng() { using var bmp = new SkiaSharp.SKBitmap(40, 40); using var img = SkiaSharp.SKImage.FromBitmap(bmp); return img.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100).ToArray(); }
 
     /// <summary>Generation needs both images, for every role. "Lost" means the database still names a file that is no longer on disk.</summary>
@@ -431,7 +466,7 @@ public class ApiFlowTests : IClassFixture<Fixture>
         Assert.Equal(HttpStatusCode.OK, (await admin.Post("/api/users", new { fullName = "Gen User", employeeCode = code, email, role, designation = "Officer", password = "Temp#1234" })).StatusCode);
         var u = new Client(fx);
         Assert.Equal(HttpStatusCode.OK, (await u.Login(email, "Temp#1234")).StatusCode);
-        Assert.Equal(HttpStatusCode.OK, (await u.Post("/api/auth/change-password", new { current = "Temp#1234", @new = "Gen#56789a" })).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await u.ChangePassword(email, "Temp#1234", "Gen#56789a")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await admin.Upload("/api/import", "g.xlsx", Book(("JAN2027", new[] { Emp(code, "Gen Employee", 5000, 0) })))).StatusCode);
         var emps = await admin.Http.GetFromJsonAsync<JsonElement>($"/api/employees?year=2026-27&page=1&search={code}");
         int id = emps.GetProperty("items")[0].GetProperty("id").GetInt32();

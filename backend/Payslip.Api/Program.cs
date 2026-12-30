@@ -207,7 +207,7 @@ open.MapGet("/csrf", (HttpContext c) =>
 });
 open.MapPost("/login", async (LoginRequest r, AuthService svc, HttpContext c) =>
 {
-    var u = await svc.LoginAsync(r, Ctx(c)); var sid = Guid.NewGuid().ToString("N");
+    var u = await svc.LoginAsync(r, Ctx(c)); var sid = $"{u.UserId}.{Guid.NewGuid():N}";
     var id = new ClaimsIdentity(new[] { new Claim(ClaimTypes.NameIdentifier, u.UserId.ToString()), new Claim(ClaimTypes.Email, u.Email), new Claim(ClaimTypes.Role, u.Role), new Claim("sid", sid) }, CookieAuthenticationDefaults.AuthenticationScheme);
     sessions.Touch(sid, c.RequestServices.GetRequiredService<IClock>().UtcNow);
     await c.SignInAsync(new ClaimsPrincipal(id), new AuthenticationProperties { IsPersistent = false });
@@ -219,10 +219,10 @@ open.MapPost("/logout", async (HttpContext c, ActivityLogService log) =>
     await c.SignOutAsync(); return Results.Ok();
 });
 open.MapGet("/me", async (HttpContext c, ProfileService p) => c.User.Identity?.IsAuthenticated == true ? Results.Ok(await p.GetAsync(Uid(c))) : Results.Json(new { error = "Not signed in." }, statusCode: 401));
-open.MapPost("/change-password", async (ChangePasswordRequest r, AuthService svc, HttpContext c) => { if (c.User.Identity?.IsAuthenticated != true) return Results.Json(new { error = "Not signed in." }, statusCode: 401); await svc.ChangePasswordAsync(Uid(c), r, Ctx(c)); return Results.Ok(); });
+open.MapPost("/change-password", async (ChangePasswordRequest r, AuthService svc, HttpContext c) => { if (c.User.Identity?.IsAuthenticated != true) return Results.Json(new { error = "Not signed in." }, statusCode: 401); await svc.ChangePasswordAsync(Uid(c), r, Ctx(c)); sessions.RemoveAll(Uid(c)); await c.SignOutAsync(); return Results.Ok(); });   // signed out everywhere: log in again with the new password
 open.MapPost("/forgot", async (ForgotRequest r, AuthService svc, HttpContext c) => { await svc.ForgotAsync(r, c.Connection.RemoteIpAddress?.ToString()); return Results.Ok(new { message = "If the email is registered, an OTP has been sent." }); }).RequireRateLimiting("auth");
 open.MapPost("/verify-otp", async (VerifyOtpRequest r, AuthService svc) => Results.Ok(new { resetToken = await svc.VerifyOtpAsync(r) })).RequireRateLimiting("auth");
-open.MapPost("/reset", async (ResetRequest r, AuthService svc) => { await svc.ResetAsync(r); return Results.Ok(); }).RequireRateLimiting("auth");
+open.MapPost("/reset", async (ResetRequest r, AuthService svc) => { sessions.RemoveAll(await svc.ResetAsync(r)); return Results.Ok(); }).RequireRateLimiting("auth");
 
 // ---------- profile / dashboard ----------
 secured.MapGet("/profile", async (HttpContext c, ProfileService p) => Results.Ok(await p.GetAsync(Uid(c))));

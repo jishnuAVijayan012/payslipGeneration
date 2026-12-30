@@ -49,7 +49,7 @@ describe('success message after setting a password', () => {
     await screen.findByLabelText('New password');
     await choosePassword('Save');
     expect(await screen.findByText('Password reset successfully. Log in with your new password.')).toBeTruthy();
-  });
+  }, 20_000);   // types through three steps; over 5 s on a busy machine
 
   it('is shown on the login page after Create your password', async () => {
     open('/set-password?email=a@x.com&token=t');

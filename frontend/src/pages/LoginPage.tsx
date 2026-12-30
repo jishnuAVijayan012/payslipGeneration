@@ -22,7 +22,7 @@ export default function LoginPage() {
     setError(null);
     clearNotice();
     try {
-      const u = await login(email.trim(), password);
+      const u = await login(email, password);
       navigate(u.mustChangePassword ? '/change-password' : '/dashboard', { replace: true });
     } catch (err) {
       setError(errorText(err));
@@ -36,7 +36,10 @@ export default function LoginPage() {
       <Box component="form" onSubmit={submit} noValidate sx={{ display: 'flex', flexDirection: 'column', gap: 2.25 }}>
         {notice && <Alert severity="info" onClose={clearNotice}>{notice}</Alert>}
         <AuthField label="Email" error={touched && !email.trim() ? 'Enter your email.' : null}>
-          <TextField type="email" autoComplete="username" placeholder="name@company.com" value={email} onChange={(e) => setEmail(e.target.value)} autoFocus />
+          {/* not type="email": the browser hides leading and trailing spaces from the page, so they could not be removed */}
+          <TextField autoComplete="username" placeholder="name@company.com" value={email} autoFocus
+            onChange={(e) => setEmail(e.target.value.replace(/\s/g, ''))} onKeyDown={(e) => { if (e.key === ' ') e.preventDefault(); }}
+            slotProps={{ htmlInput: { inputMode: 'email', autoCapitalize: 'none', spellCheck: false } }} />
         </AuthField>
         <AuthField label="Password" error={touched && !password ? 'Enter your password.' : null}>
           <PasswordField autoComplete="current-password" placeholder="••••••••••" value={password} onChange={(e) => setPassword(e.target.value)} />
